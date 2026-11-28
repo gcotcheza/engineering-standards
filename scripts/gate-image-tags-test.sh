@@ -69,7 +69,7 @@ gate_script() { mkdir -p "${WORK}/$1/scripts"; printf '%s\n' "$3" >"${WORK}/$1/s
 
 append() { printf '%s\n' "$3" >>"${WORK}/$1/$2"; }
 
-run() { OUT="$("${CHECK}" "${WORK}/$1" 2>&1)"; RC=$?; }
+run() { OUT="$(bash "${CHECK}" "${WORK}/$1" 2>&1)"; RC=$?; }
 
 # --- 1. one tag built by the gate and run in production -> FAIL ----------------
 service shared docker-compose.e2e.yml 'demo/app:latest' build
@@ -1141,7 +1141,7 @@ lib_root esother
 # shellcheck disable=SC2016  # the fixture is a script, not this one's expansion
 gate_script esother check.sh '. "$OTHER/scripts/lib/deploy/files.sh"
 docker compose up -d'
-OUT="$(cd "${WORK}/es" && bash scripts/gate-image-tags.sh "${WORK}/esother" 2>&1)"; RC=$?
+OUT="$(cd "${WORK}/es" && bash -- "${WORK}/es/scripts/gate-image-tags.sh" "${WORK}/esother" 2>&1)"; RC=$?
 unread 70 'another variable landing in the clone lib from its cwd is not followed'
 
 # --- 71. a symlink in the lib pointing outside it -> not followed ---------------
