@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-11-20.1 sha256:a0c87e3e741592e0e9ad26a6fcf9576b7a1a25b1e37e4a13b338b492d059e9f8
+# fleet-deploy-lib 2026-11-28 sha256:a99578cba7ab4a1e9e6e1bfa2787f9062162c2db668ec23f332c16757f130fa0
 # shellcheck shell=bash
 # Root's compose reads no file the app user can edit: compose files exported beside this lib by
 # fleet-deploy, and root's /etc/fleet/app-env/<app>.env. docs/DECISIONS.md (backlog 320)
@@ -155,6 +155,37 @@ deploy_compose_buildcheck() { # root, run dir, config json -> 0, or 1 with DEPLO
     done < <(printf '%s' "$3" | jq -r '.services // {} | .[] | .build? // empty | select(.dockerfile_inline == null) | "\(.context)\t\(.dockerfile // "Dockerfile")"')
 }
 
+# A build pulls its base: build gets --pull, an up/run/create --build first runs build --pull of its services.
+# A call with its own --pull, or a by-hand deploy, is left as it is. decision: deploy-builds-pull-their-base
+deploy_compose_pull_args() { # subcommand, compose args -> DEPLOY_COMPOSE_ARGS, DEPLOY_COMPOSE_PREBUILD
+    local sub=$1 a at='' value='' build='' globals=() svcs=()
+    shift
+    DEPLOY_COMPOSE_ARGS=("$@") DEPLOY_COMPOSE_PREBUILD=()
+    [ "${DEPLOY_COMPOSE_BY_HAND:-0}" != 1 ] || return 0
+    for a in "$@"; do
+        if [ -n "$value" ]; then value=''; [ -n "$at" ] || globals+=("$a"); continue; fi
+        if [ -z "$at" ]; then
+            case $a in
+                --profile|--progress|--ansi|--parallel) globals+=("$a"); value=1 ;;
+                -*) globals+=("$a") ;;
+                *) at=1 ;;
+            esac
+            continue
+        fi
+        case $a in
+            --pull|--pull=*) return 0 ;;
+            --build) build=1 ;;
+            --attach|--exit-code-from|--no-attach|--scale|-t|--timeout|--wait-timeout|--cap-add|--cap-drop|--entrypoint|-e|--env|--env-from-file|-l|--label|--name|-p|--publish|-u|--user|-v|--volume|-w|--workdir) value=1 ;;
+            -*) ;;
+            *) svcs+=("$a"); [ "$sub" != run ] || break ;;
+        esac
+    done
+    case $sub in
+        build) DEPLOY_COMPOSE_ARGS=("${globals[@]}" build --pull "${@:${#globals[@]}+2}") ;;
+        up|run|create) [ -z "$build" ] || DEPLOY_COMPOSE_PREBUILD=("${globals[@]}" build --pull "${svcs[@]}") ;;
+    esac
+}
+
 # The one root compose argv: run <root> <docker> <env file> <file>… -- <compose args>.
 deploy_compose_exec() {
     local root docker env run f sub json files=() argv=()
@@ -193,7 +224,9 @@ deploy_compose_exec() {
             deploy_compose_buildcheck "$root" "$run" "$json" || { printf 'REFUSED: %s\n' "$DEPLOY_COMPOSE_ERR" >&2; return 1; } ;;
     esac
     for f in "${!COMPOSE_@}"; do unset "$f"; done
-    "$docker" "${argv[@]}" "$@" || return
+    deploy_compose_pull_args "$sub" "$@"
+    [ "${#DEPLOY_COMPOSE_PREBUILD[@]}" -eq 0 ] || "$docker" "${argv[@]}" "${DEPLOY_COMPOSE_PREBUILD[@]}" || return
+    "$docker" "${argv[@]}" "${DEPLOY_COMPOSE_ARGS[@]}" || return
     ! deploy_compose_caches_config "$@" || { config_cache_private "$root"; return; }
     config_cache_check "$root" >/dev/null 2>&1 && return 0
     printf 'NOTE: compose %s left a cached config that is not owner-only (a config:cache this lib did not see?), so it is made owner-only now\n' "$sub" >&2
@@ -314,7 +347,7 @@ deploy_compose_init() {
     say "COMPOSE root's files: ${DEPLOY_COMPOSE_FILE_LIST[*]} at ${exported:0:12}, env $env, policy clean"
 }
 
-deploy_compose() { [ -n "${DEPLOY_COMPOSE:-}" ] || refuse "deploy_compose_init has not run."; $DEPLOY_COMPOSE "$@"; }
+deploy_compose() { [ -n "${DEPLOY_COMPOSE:-}" ] || refuse "deploy_compose_init has not run."; DEPLOY_COMPOSE_BY_HAND=${BY_HAND:-0} $DEPLOY_COMPOSE "$@"; }
 
 # A value from the app's .env, a plain file read as the app user (root never follows the app user's link);
 # a failed sudo returns 1 on stderr, never an empty value.

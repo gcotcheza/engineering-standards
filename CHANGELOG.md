@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-11-28 — deploy builds pull their base (deploy-lib VERSION 2026-11-28; the standard is unchanged and VERSION is not bumped)
+**Card 1400.** The same `php:8.5.12-fpm-alpine` tag had two digests on two boxes, and the cached one carried a
+CRITICAL and a HIGH a fresh pull did not. `deploy_compose` now gives every build a fresh base, through one helper,
+`deploy_compose_pull_args`: `build` reaches docker as `build --pull`; an `up`, `run` or `create` with `--build`
+first runs `build --pull` of the same profiles and services, then the caller's call unchanged (`up --pull` sets
+only the image pull policy). A call that names `--pull` itself (reflection's `build --pull`, `--pull never`) and a
+`--gated-by-hand` deploy are left as they are. App `deploy.sh` lines do not change. The suite's fixture moves to
+`compose-fixture.sh`, shared with the new `compose-pull-test.sh`; mutants: `scripts/deploy-lib-pull-mutants.txt`.
+Open: implicit builds of a missing image, rollback blocks, a pre-pull before the fast-forward, and the base digest
+in the deploy log (decision: deploy-builds-pull-their-base). Every header is re-stamped for 2026-11-28.
+
 ## 2026-11-22 — gate-image-tags reads a compose call inside `"$( … )"` (the standard and the deploy lib are unchanged; VERSION is not bumped)
 **Card 1252, Fineprint #155 (S8 blocker).** Fineprint's teardown is `out="$("${DOWN[@]}" down -v --remove-orphans
 2>&1)" || rc=$?`, and #99's teardown rule never saw its `down`: the lexer had no notion of a `$(` inside double
