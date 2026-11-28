@@ -6,7 +6,8 @@ runs one round PR and one gate, S8 fixes included unless truly urgent. A truly u
 reach in what production runs today, or one Ghie calls urgent) stays its own PR and goes first; any other fix
 still starts the same day but rides in the app's round PR, whose body names it and says why it is not urgent.
 The audit-row check now counts any open PR carrying the fix, and an urgent fix folded, or a fold with no reason
-given, is the finding. `SOURCES.md`'s S8 row quotes the ruling. The standards text moved, so `VERSION` moves
+given, is the finding. A riding fix splits out after 3 days from first seen, and a dev-only advisory rides as
+PRIO unless Ghie calls it urgent (advisor + personal-vps ruling, 2026-11-28). `SOURCES.md`'s S8 row quotes the ruling. The standards text moved, so `VERSION` moves
 with it. This change adds the 10th decision file, so all ten are folded into `docs/DECISIONS.md` (W7).
 Decision: `security-fix-rides-in-round-pr`.
 

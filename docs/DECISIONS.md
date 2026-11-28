@@ -2543,4 +2543,6 @@ S8 said a security fix is "its own pull request never folded into unrelated work
 
 S8 now carries the exception. A truly urgent fix is a hole a stranger can reach in what production runs today, or one Ghie calls urgent. It stays its own PR, goes first and reaches Ghie as soon as it is reviewed. Any other fix still starts the same day, ahead of card work, but rides in the round PR (opening it if none is open). The round PR's body names the fix and says why it is not urgent, so a reviewer checks the call instead of the fold.
 
+A fix rides for at most 3 days, counted from the day its finding is first seen (the dep-audit row); past that it splits out as its own PR. A dev-only advisory is never truly urgent unless Ghie calls it so: it rides as PRIO, and its 3 days still count. The advisor and personal-vps ruled this on 2026-11-28 under Ghie's "you as project manager rule it out", so a fix cannot wait indefinitely for a round that never closes.
+
 What did not change: the same-day start, the full-severity audit on a finding, the W2 order, and W3's dependabot merges, which are their own PRs by nature. The audit-row check now counts any open PR carrying the fix, a round PR included.
