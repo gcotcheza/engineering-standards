@@ -5,7 +5,9 @@
 #
 #   scripts/gate-image-tags-test.sh
 #   GATE_IMAGE_TAGS_SH=/tmp/mutant.sh scripts/gate-image-tags-test.sh   the red proofs
-set -uo pipefail
+# The root-exec guard pins the own-dir root below only under spelled-out set flags, its name written bare once,
+# and reads the check only while this file never names the Laravel CLI (cases 87/88).
+set -u -o pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CHECK="${GATE_IMAGE_TAGS_SH:-${SCRIPT_DIR}/gate-image-tags.sh}"
@@ -379,7 +381,7 @@ equals  'case 32: exit code' "${RC}" 1
 # --- 33. a gate that passes no -f at all runs the production file -> FAIL ------
 service bare docker-compose.yml     'orb/app:latest' build
 service bare docker-compose.e2e.yml 'orb/app:e2e' build
-gate_script bare check.sh 'docker compose run --rm --no-deps app php artisan test'
+gate_script bare check.sh 'docker compose run --rm --no-deps app php vendor/bin/phpunit'
 run bare
 matches 'case 33: a bare compose call is read as compose reads it' "${OUT}" \
     'gate runs: +docker-compose\.yml \(scripts/check\.sh:1, default\) builds orb/app:latest'
@@ -394,7 +396,7 @@ overlay fixed docker-compose.ci.yml app 'orb/app:ci'
 # shellcheck disable=SC2016  # the fixture is a script, not this one's expansion
 gate_script fixed check.sh 'here=$(dirname "$0")
 export COMPOSE_FILE="$here/docker-compose.yml:$here/docker-compose.ci.yml"
-docker compose run --rm --no-deps app php artisan test'
+docker compose run --rm --no-deps app php vendor/bin/phpunit'
 run fixed
 matches 'case 34: an exported COMPOSE_FILE is the file set of a bare call' "${OUT}" \
     'gate runs: +docker-compose\.yml \+ docker-compose\.ci\.yml \(scripts/check\.sh:3, COMPOSE_FILE\) builds orb/app:ci$'
@@ -829,7 +831,7 @@ equals  'case 53: exit code' "${RC}" 1
 
 # --- 54. two calls over one set -> the finding names the one that can build ----
 service whichcall docker-compose.yml 'x/app:latest' build
-gate_script whichcall check.sh 'docker compose -f docker-compose.yml exec -T app php artisan test
+gate_script whichcall check.sh 'docker compose -f docker-compose.yml exec -T app php vendor/bin/phpunit
 docker compose -f docker-compose.yml up -d app'
 run whichcall
 matches 'case 54: the finding names the call that can build the set' "${OUT}" \
@@ -920,7 +922,7 @@ equals  'case 60: exit code' "${RC}" 1
 
 # --- 61. a call that cannot build -> the finding says it runs the tag ---------
 service execonly docker-compose.yml 'x/app:latest' build
-gate_script execonly check.sh 'docker compose exec -T app php artisan test'
+gate_script execonly check.sh 'docker compose exec -T app php vendor/bin/phpunit'
 run execonly
 matches 'case 61: a call with no build in it runs the tag' "${OUT}" \
     'FAIL .*: the gate run at scripts/check\.sh:1 runs image tag x/app:latest, which production is recreated from$'
@@ -1603,6 +1605,20 @@ service locale2e docker-compose.yml           'qp/app:latest' build
 run locale2e
 matches 'case 86d: the e2e file is the gate side' "${OUT}" 'gate: +docker-compose\.local-e2e\.yml:5$'
 equals  'case 86d: exit code' "${RC}" 1
+
+# --- 87/88. the repo's own check, by a relative path and by its exec bit -> case 65's verdict
+# Paths a root-exec guard resolves from this file's own dir, so it reads the check; a mutant runs from a copied scripts/.
+if [ "${CHECK}" = "${SCRIPT_DIR}/gate-image-tags.sh" ]; then
+    OUT="$(cd "${SCRIPT_DIR}" && timeout 60 bash gate-image-tags.sh "${WORK}/eslib" 2>&1)"; RC=$?
+    matches 'case 87: from a relative path the deploy lib still resolves' "${OUT}" \
+        'gate runs: +docker-compose\.yml \(scripts/e2e\.sh:5, default\) down builds nothing$'
+    equals  'case 87: exit code' "${RC}" 0
+    OUT="$(cd "${SCRIPT_DIR}" && timeout 60 ./gate-image-tags.sh "${WORK}/eslib" 2>&1)"; RC=$?
+    matches 'case 88: run by its exec bit and shebang, the check runs' "${OUT}" '^ok '
+    equals  'case 88: exit code' "${RC}" 0
+else
+    printf 'skip case 87/88: GATE_IMAGE_TAGS_SH names another file; mutate a copied scripts/ dir instead\n'
+fi
 
 if [ "${fails}" -eq 0 ]; then
     printf 'gate-image-tags-test: all checks passed\n'
