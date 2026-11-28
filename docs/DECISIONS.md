@@ -2572,10 +2572,15 @@ app's `scripts/`, so the change reaches a deploy only once that app re-vendors i
 
 The gate half. `scripts/gate-image-tags.sh` already reads each gate script's compose calls and their
 subcommands, so it is where a gate is told. A `build`, an `up`, `run` or `create` with `--build`, or a
-raw `docker build` / `docker buildx build` that names no `--pull` prints `NOTE: <file>:<line> builds
-without --pull`; one that names `--pull never` or `--pull=false` is still a NOTE but says it chose not
-to pull, and one with a variable among its words says the check could not tell. The count is the
-summary's `builds without pull: N`. A NOTE never changes the exit code; from `PULL_REFUSE_FROM`
-(2026-12-12, proposed) the same lines are to refuse, which is a separate change (stage 2). A
+raw `docker build` / `docker buildx build` that names no `--pull` prints `NOTE: <root>: <file>:<line>
+builds without --pull`. Only an allow-list pulls, so a value nobody listed fails closed: on the
+boolean-flag calls (`build`, raw `build`/`buildx build`) a bare `--pull` or `--pull=true`, and on
+`up`/`run`/`create --build`, whose `--pull` takes a value, `--pull always` or `--pull=always`. Any other
+`--pull` (`false`, `never`, `missing`, `build`, `1`, none after a bare one) says it chose not to pull;
+a variable as its value, or among the words, says the check could not tell. The last `--pull` wins.
+The count is the summary's `builds without pull: N`. Before `PULL_REFUSE_FROM` (2026-12-12) these are
+NOTEs and the exit code is unchanged; from that UTC day each one is `FAIL <root>: …`, the summary adds
+`gate-image-tags: N gate build(s) do not pull their base` and the check exits 1. The day is `date -u
++%F`, or `GATE_IMAGE_TAGS_TODAY` for the tests; a value that is not YYYY-MM-DD exits 2. A
 `docker run` of a pinned tool image builds nothing and is never judged; an implicit build is out of
 scope here as it is in the lib.

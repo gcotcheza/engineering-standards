@@ -15,6 +15,11 @@ base: a compose `build`, an `up`/`run`/`create --build`, or a raw `docker build`
 noted as a deliberate choice, and a `docker run` is never judged. The summary counts them as `builds without pull:
 N`. The exit code is unchanged; refusing from a dated switch (proposed 2026-12-12) is the next stage. Cases 89-98;
 mutants: `scripts/gate-image-tags-pull-mutants.txt`.
+**The dated switch.** From `PULL_REFUSE_FROM` (2026-12-12, UTC; `GATE_IMAGE_TAGS_TODAY` pins the day for tests and
+must be YYYY-MM-DD) each such build is a `FAIL` naming the project root and `script:line`, and the check exits 1;
+before it, the NOTE (now naming the root too) leaves the exit code alone. Only an allow-list pulls: bare `--pull`
+or `--pull=true` on `build`/`docker build`/`buildx build`, `--pull always`/`--pull=always` on `up`/`run`/`create
+--build`; any other value, a variable, or none fails closed. Cases 99-104; 33 mutants.
 
 ## 2026-11-22 — gate-image-tags reads a compose call inside `"$( … )"` (the standard and the deploy lib are unchanged; VERSION is not bumped)
 **Card 1252, Fineprint #155 (S8 blocker).** Fineprint's teardown is `out="$("${DOWN[@]}" down -v --remove-orphans
