@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-11-28 — S8: a security fix that is not truly urgent rides in the app's round PR (VERSION 2026-11-28)
+**Card 1435** (Ghie, 2026-11-28). S8 said every security fix is its own pull request; Ghie ruled that each app
+runs one round PR and one gate, S8 fixes included unless truly urgent. A truly urgent fix (a hole a stranger can
+reach in what production runs today, or one Ghie calls urgent) stays its own PR and goes first; any other fix
+still starts the same day but rides in the app's round PR, whose body names it and says why it is not urgent.
+The audit-row check now counts any open PR carrying the fix, and an urgent fix folded, or a fold with no reason
+given, is the finding. A riding fix splits out after 3 days from first seen, and a dev-only advisory rides as
+PRIO unless Ghie calls it urgent (advisor + personal-vps ruling, 2026-11-28). `SOURCES.md`'s S8 row quotes the ruling. The standards text moved, so `VERSION` moves
+with it. This change adds the 10th decision file, so all ten are folded into `docs/DECISIONS.md` (W7).
+Decision: `security-fix-rides-in-round-pr`.
+
 ## 2026-11-22 — gate-image-tags reads a compose call inside `"$( … )"` (the standard and the deploy lib are unchanged; VERSION is not bumped)
 **Card 1252, Fineprint #155 (S8 blocker).** Fineprint's teardown is `out="$("${DOWN[@]}" down -v --remove-orphans
 2>&1)" || rc=$?`, and #99's teardown rule never saw its `down`: the lexer had no notion of a `$(` inside double

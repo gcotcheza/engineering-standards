@@ -268,7 +268,7 @@ branch's check against fresh clones of each app's GitHub main.
 
 | Open work | What is missing | Owner |
 |---|---|---|
-| a red `fleet-dep-audit` row older than a day with no open fix PR alerts by itself | S8 is checked by review of the nightly row; nothing yet joins the row to open PRs. | personal-vps |
+| a red `fleet-dep-audit` row older than a day with no open PR carrying its fix (its own, or the app's round PR) alerts by itself | S8 is checked by review of the nightly row; nothing yet joins the row to open PRs. | personal-vps |
 | composer dev packages are audited | The gate's `composer audit --no-dev` skips them; a full-severity audit with dev packages runs only by hand on a finding. | personal-vps |
 
 ## W11 mechanised
