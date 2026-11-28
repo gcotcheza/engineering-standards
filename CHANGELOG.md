@@ -10,6 +10,11 @@ only the image pull policy). A call that names `--pull` itself (reflection's `bu
 `compose-fixture.sh`, shared with the new `compose-pull-test.sh`; mutants: `scripts/deploy-lib-pull-mutants.txt`.
 Open: implicit builds of a missing image, rollback blocks, a pre-pull before the fast-forward, and the base digest
 in the deploy log (decision: deploy-builds-pull-their-base). Every header is re-stamped for 2026-11-28.
+**The gate half.** `gate-image-tags.sh` now prints a NOTE for every gate image build that does not pull a fresh
+base: a compose `build`, an `up`/`run`/`create --build`, or a raw `docker build`/`buildx build`. `--pull never` is
+noted as a deliberate choice, and a `docker run` is never judged. The summary counts them as `builds without pull:
+N`. The exit code is unchanged; refusing from a dated switch (proposed 2026-12-12) is the next stage. Cases 89-98;
+mutants: `scripts/gate-image-tags-pull-mutants.txt`.
 
 ## 2026-11-22 — gate-image-tags reads a compose call inside `"$( … )"` (the standard and the deploy lib are unchanged; VERSION is not bumped)
 **Card 1252, Fineprint #155 (S8 blocker).** Fineprint's teardown is `out="$("${DOWN[@]}" down -v --remove-orphans
