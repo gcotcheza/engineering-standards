@@ -35,6 +35,9 @@
 # reported unresolved rather than skipped.
 set -uo pipefail
 
+# A gate build without --pull is only a NOTE until this date (card 1400, stage 2).
+PULL_REFUSE_FROM=2026-12-12
+
 usage() { printf 'usage: gate-image-tags.sh [project-root]\n' >&2; exit 2; }
 
 case "${1:-}" in -h|--help) usage ;; esac
@@ -470,6 +473,23 @@ read_gate_sets() {
             return v
         }
         function bad(t) { BAD = BAD (BAD ? "; " : "") t }
+        # The words from p to the end of the command: does this build pull its base?
+        function pullnote(p, cnt,   t, v, why) {
+            why = "none"
+            for (; p <= cnt && T[p] !~ /^[;()}|&<>]$/; p++) {
+                t = T[p]; gsub("[\"" q "]", "", t)
+                if (t == "--pull" || t ~ /^--pull=/) {
+                    v = (t == "--pull") ? T[p + 1] : substr(t, 8); gsub("[\"" q "]", "", v)
+                    if (v !~ /^(never|false)$/) return
+                    why = "chose"
+                } else if (t ~ /\$/ && why == "none") why = "unread"
+            }
+            out(sprintf("nopull\t%s\t%d\t%s\n", script, CURLN, why), 0)
+        }
+        function hasword(p, cnt, w,   t) {
+            for (; p <= cnt && T[p] !~ /^[;()}|&<>]$/; p++) { t = T[p]; gsub("[\"" q "]", "", t); if (t == w) return 1 }
+            return 0
+        }
         # A record is held back until the end: a file set defined for a wrapper
         # is judged where the wrapper is used, so its own line says nothing.
         function out(t, d) { nout++; OUTT[nout] = t; OUTD[nout] = d }
@@ -589,6 +609,8 @@ read_gate_sets() {
                 cnt = tokenize(LS[i], LM[i])
                 for (k = 1; k <= cnt; k++) {
                     start = 0; wrap = ""
+                    if (T[k] == "docker" && T[k + 1] == "build") pullnote(k + 2, cnt)
+                    else if (T[k] == "docker" && T[k + 1] == "buildx" && T[k + 2] == "build") pullnote(k + 3, cnt)
                     if (T[k] == "docker" && T[k + 1] == "compose") start = k + 2
                     else if (T[k] == "docker-compose") start = k + 1
                     else {
@@ -632,6 +654,8 @@ read_gate_sets() {
                         subc = t; break
                     }
                     if (subc == "" || subc ~ /\$[@*]/) subc = "-"
+                    # decision: deploy-builds-pull-their-base
+                    if (subc == "build" || (subc ~ /^(up|run|create)$/ && hasword(p + 1, cnt, "--build"))) pullnote(p + 1, cnt)
                     # An array or function holding a file set but no subcommand
                     # of its own is judged where it is used, not where it is set.
                     if (wrap == "" && subc == "-") {
@@ -910,7 +934,7 @@ else
     printf '  gate scripts:     %s\n' "$(list "${GATE_SCRIPTS[@]}")"
 fi
 
-awk -F'\t' -v root="${ROOT}" -v odd="${ODD_LIST}" -v base="${BASE}" '
+awk -F'\t' -v root="${ROOT}" -v odd="${ODD_LIST}" -v base="${BASE}" -v refuse="${PULL_REFUSE_FROM}" '
     function normproj(s,   out, i, c) {
         s = tolower(s); out = ""
         for (i = 1; i <= length(s); i++) {
@@ -1012,6 +1036,15 @@ awk -F'\t' -v root="${ROOT}" -v odd="${ODD_LIST}" -v base="${BASE}" '
         for (i = 1; i <= nf; i++) if (FL[i] != "") INSET[FL[i]] = 1
         next
     }
+    $1 == "nopull" {
+        nnopull++
+        how = ($4 == "chose" ? "builds with a --pull that chose not to pull" \
+            : ($4 == "unread" ? "builds, and this check could not tell whether it pulls (a word there is a variable)" \
+                : "builds without --pull"))
+        pullnotes = pullnotes sprintf("NOTE: %s:%d %s, so a cached base can ship holes upstream fixed (T9/S8, card 1400; refused from %s)\n", \
+            $2, $3, how, refuse)
+        next
+    }
     $1 == "mention" {
         nment++
         mlist = mlist (mlist ? "; " : "") sprintf("%s:%d", $2, $3)
@@ -1087,6 +1120,8 @@ awk -F'\t' -v root="${ROOT}" -v odd="${ODD_LIST}" -v base="${BASE}" '
             }
         }
         if (loose) printf "  overlay tags:     %s — in no gate run read here\n", loose
+        printf "  builds without pull: %d\n", nnopull
+        printf "%s", pullnotes
         n = 0
         for (t in tags) if (built[t] && gn[t] && pn[t]) bad[++n] = t
         if (n == 0 && noddfiles == 0 && nrun == 0 && nsetbad == 0 && narr == 0) {

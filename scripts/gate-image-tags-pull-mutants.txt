@@ -1,0 +1,15 @@
+# T5 guard-deletion mutants for gate-image-tags.sh's pull NOTE (card 1400), for scripts/guard-mutants.sh.
+#   IMAGE_TAGS_TEST=$PWD/scripts/gate-image-tags-test.sh scripts/guard-mutants.sh scripts/gate-image-tags.sh scripts/gate-image-tags-pull-mutants.txt
+# Each case runs cases 89-98 alone (GATE_IMAGE_TAGS_ONLY=pull); a line that opens or closes a block is replaced, not deleted.
+pull-note-record@@GATE_IMAGE_TAGS_ONLY=pull GATE_IMAGE_TAGS_SH="$MUTANT_TARGET" bash "$IMAGE_TAGS_TEST"@@            out(sprintf("nopull\t%s\t%d\t%s\n", script, CURLN, why), 0)@@
+pull-flag-seen@@GATE_IMAGE_TAGS_ONLY=pull GATE_IMAGE_TAGS_SH="$MUTANT_TARGET" bash "$IMAGE_TAGS_TEST"@@                if (t == "--pull" || t ~ /^--pull=/) {@@                if (0) {
+pull-flag-pulls@@GATE_IMAGE_TAGS_ONLY=pull GATE_IMAGE_TAGS_SH="$MUTANT_TARGET" bash "$IMAGE_TAGS_TEST"@@                    if (v !~ /^(never|false)$/) return@@
+pull-chose@@GATE_IMAGE_TAGS_ONLY=pull GATE_IMAGE_TAGS_SH="$MUTANT_TARGET" bash "$IMAGE_TAGS_TEST"@@                    why = "chose"@@
+pull-unread@@GATE_IMAGE_TAGS_ONLY=pull GATE_IMAGE_TAGS_SH="$MUTANT_TARGET" bash "$IMAGE_TAGS_TEST"@@                } else if (t ~ /\$/ && why == "none") why = "unread"@@                }
+pull-raw-build@@GATE_IMAGE_TAGS_ONLY=pull GATE_IMAGE_TAGS_SH="$MUTANT_TARGET" bash "$IMAGE_TAGS_TEST"@@                    if (T[k] == "docker" && T[k + 1] == "build") pullnote(k + 2, cnt)@@                    if (0) ;
+pull-raw-buildx@@GATE_IMAGE_TAGS_ONLY=pull GATE_IMAGE_TAGS_SH="$MUTANT_TARGET" bash "$IMAGE_TAGS_TEST"@@                    else if (T[k] == "docker" && T[k + 1] == "buildx" && T[k + 2] == "build") pullnote(k + 3, cnt)@@
+pull-decision@@GATE_IMAGE_TAGS_ONLY=pull GATE_IMAGE_TAGS_SH="$MUTANT_TARGET" bash "$IMAGE_TAGS_TEST"@@                    if (subc == "build" || (subc ~ /^(up|run|create)$/ && hasword(p + 1, cnt, "--build"))) pullnote(p + 1, cnt)@@
+pull-count-add@@GATE_IMAGE_TAGS_ONLY=pull GATE_IMAGE_TAGS_SH="$MUTANT_TARGET" bash "$IMAGE_TAGS_TEST"@@        nnopull++@@
+pull-count-print@@GATE_IMAGE_TAGS_ONLY=pull GATE_IMAGE_TAGS_SH="$MUTANT_TARGET" bash "$IMAGE_TAGS_TEST"@@        printf "  builds without pull: %d\n", nnopull@@
+pull-notes-print@@GATE_IMAGE_TAGS_ONLY=pull GATE_IMAGE_TAGS_SH="$MUTANT_TARGET" bash "$IMAGE_TAGS_TEST"@@        printf "%s", pullnotes@@
+pull-up-needs-build@@GATE_IMAGE_TAGS_ONLY=pull GATE_IMAGE_TAGS_SH="$MUTANT_TARGET" bash "$IMAGE_TAGS_TEST"@@                    if (subc == "build" || (subc ~ /^(up|run|create)$/ && hasword(p + 1, cnt, "--build"))) pullnote(p + 1, cnt)@@                    if (subc ~ /^(build|up|run|create)$/) pullnote(p + 1, cnt)

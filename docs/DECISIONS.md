@@ -2569,3 +2569,13 @@ fast-forward, so a registry outage fails a deploy that has already landed; pulli
 the exported `buildcheck/` Dockerfiles before the fast-forward is the fix, and it needs a call in each
 app's `deploy.sh`. Each app runs its own vendored copy of this lib, exported by fleet-deploy from the
 app's `scripts/`, so the change reaches a deploy only once that app re-vendors it.
+
+The gate half. `scripts/gate-image-tags.sh` already reads each gate script's compose calls and their
+subcommands, so it is where a gate is told. A `build`, an `up`, `run` or `create` with `--build`, or a
+raw `docker build` / `docker buildx build` that names no `--pull` prints `NOTE: <file>:<line> builds
+without --pull`; one that names `--pull never` or `--pull=false` is still a NOTE but says it chose not
+to pull, and one with a variable among its words says the check could not tell. The count is the
+summary's `builds without pull: N`. A NOTE never changes the exit code; from `PULL_REFUSE_FROM`
+(2026-12-12, proposed) the same lines are to refuse, which is a separate change (stage 2). A
+`docker run` of a pinned tool image builds nothing and is never judged; an implicit build is out of
+scope here as it is in the lib.
