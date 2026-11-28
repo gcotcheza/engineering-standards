@@ -2557,9 +2557,9 @@ The lib adds the pull and never refuses a call without one: a refusal would turn
 line they cannot see. It leaves a call alone when the caller already names `--pull` in any form
 (reflection's `build --pull`, an explicit `--pull never` or `--pull=false`), so a pull is never doubled
 and a caller's stated policy is never overridden. It also leaves alone a deploy with `--gated-by-hand`
-(`BY_HAND=1`, passed by `deploy_compose` as `DEPLOY_COMPOSE_BY_HAND`): the rescue route must work while
-the registry is down. A call through `$DEPLOY_COMPOSE` directly (not the function) does not see
-`BY_HAND` and pulls.
+(`BY_HAND=1`): the rescue route must work while the registry is down. Every app calls
+`$DEPLOY_COMPOSE` directly, so `deploy_compose_init` bakes the route into that command as compose.sh's
+`run-by-hand` mode; an inherited `DEPLOY_COMPOSE_BY_HAND` cannot skip the pull of a gated deploy.
 
 What stays open. An implicit build (an `up`, `run` or `create` without `--build` of a service whose
 image is missing) is compose's own and does not pull; covering it would mean pre-building every

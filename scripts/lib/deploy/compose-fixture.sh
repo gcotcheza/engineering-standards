@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The fixture compose-test.sh and compose-pull-test.sh share: a stub docker and git-as, crun and the checks.
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2034 # SC2034: the suites that source this read its variables
 set -uo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 LIB_DIR="${DEPLOY_LIB_DIR:-${SCRIPT_DIR}}"

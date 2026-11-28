@@ -35,8 +35,14 @@ cfx pull-plain
 crun "${INIT}; deploy_compose up -d; deploy_compose exec -T app true; deploy_compose create app"
 equals 'pull: up, exec and create without --build are unchanged' "$(pcalls)" $'up -d\nexec -T app true\ncreate app'
 cfx pull-by-hand
-crun "${INIT}; BY_HAND=1; deploy_compose build app; deploy_compose up -d --build web"
-equals 'pull: a by-hand deploy (the rescue route) never needs the registry' "$(pcalls)" $'build app\nup -d --build web'
+crun "BY_HAND=1; ${INIT}; COMPOSE=\$DEPLOY_COMPOSE; \$COMPOSE build app; \$COMPOSE up -d --build web"
+equals 'pull: a by-hand deploy (the rescue route) never needs the registry, through $DEPLOY_COMPOSE as the apps call it' "$(pcalls)" $'build app\nup -d --build web'
+cfx pull-app-shape
+crun "${INIT}; COMPOSE=\$DEPLOY_COMPOSE; \$COMPOSE build app"
+equals 'pull: a gated deploy through $DEPLOY_COMPOSE as the apps call it pulls' "$(pcalls)" 'build --pull app'
+cfx pull-env-by-hand
+crun "${INIT}; DEPLOY_COMPOSE_BY_HAND=1 \$DEPLOY_COMPOSE build app"
+equals 'pull: an inherited DEPLOY_COMPOSE_BY_HAND does not skip the pull of a gated deploy' "$(pcalls)" 'build --pull app'
 cfx pull-tracked
 crun "${INIT}; printf ' M app/Models/User.php\n' >${CF}/bin/tracked; deploy_compose up -d --build web"
 contains 'pull: a refused up --build' "${OUT}" 'REFUSED: '

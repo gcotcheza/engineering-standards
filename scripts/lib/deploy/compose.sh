@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-11-28 sha256:a99578cba7ab4a1e9e6e1bfa2787f9062162c2db668ec23f332c16757f130fa0
+# fleet-deploy-lib 2026-11-28 sha256:777edb03fecb7ab377b76d4ee01000009ff5ebcb43bb6d053af9b03fa0d4f3b5
 # shellcheck shell=bash
 # Root's compose reads no file the app user can edit: compose files exported beside this lib by
 # fleet-deploy, and root's /etc/fleet/app-env/<app>.env. docs/DECISIONS.md (backlog 320)
@@ -189,7 +189,11 @@ deploy_compose_pull_args() { # subcommand, compose args -> DEPLOY_COMPOSE_ARGS, 
 # The one root compose argv: run <root> <docker> <env file> <file>… -- <compose args>.
 deploy_compose_exec() {
     local root docker env run f sub json files=() argv=()
-    [ "${1:-}" = run ] || { printf 'REFUSED: compose.sh runs only as: compose.sh run <root> <docker> <env file> <file>… -- <args>\n' >&2; return 1; }
+    case ${1:-} in
+        run) DEPLOY_COMPOSE_BY_HAND=0 ;;
+        run-by-hand) DEPLOY_COMPOSE_BY_HAND=1 ;;
+        *) printf 'REFUSED: compose.sh runs only as: compose.sh run <root> <docker> <env file> <file>… -- <args>\n' >&2; return 1 ;;
+    esac
     root=${2:-} docker=${3:-} env=${4:-}
     shift 4 || return 1
     while [ $# -gt 0 ] && [ "$1" != -- ]; do files+=("$1"); shift; done
@@ -332,7 +336,7 @@ deploy_compose_pieces() { # root, env file, run dir, file… -> 0, or 1 with DEP
 
 # deploy_compose_init <merge sha>, before the first compose call; ROOT set, DEPLOY_COMPOSE_FILES optional.
 deploy_compose_init() {
-    local root env run json exported
+    local root env run json exported mode
     root=$(CDPATH='' cd -P -- "${ROOT:-}" 2>/dev/null && pwd -P) || refuse "ROOT '${ROOT:-}' is not a directory."
     env="${DEPLOY_APP_ENV_DIR:-/etc/fleet/app-env}/$(basename -- "$root").env"
     run=$(CDPATH='' cd -P -- "$(dirname -- "$FLEET_COMPOSE_LIB")/../../.." && pwd -P)
@@ -341,13 +345,15 @@ deploy_compose_init() {
     exported=$(head -c 41 "$run/export-sha" | tr -d '\n')
     [ "$exported" = "${1:-}" ] || refuse "the compose files were exported at ${exported:-nothing}, not the merge ${1:-(none)} this deploy lands."
     [[ ${DOCKER:-docker} =~ $FLEET_COMPOSE_WORD ]] || refuse "DOCKER '${DOCKER:-}' is not one plain word."
-    DEPLOY_COMPOSE="bash -- $FLEET_COMPOSE_LIB run $root ${DOCKER:-docker} $env ${DEPLOY_COMPOSE_FILE_LIST[*]} --"
+    mode=run
+    [ "${BY_HAND:-0}" != 1 ] || mode='run-by-hand'
+    DEPLOY_COMPOSE="bash -- $FLEET_COMPOSE_LIB $mode $root ${DOCKER:-docker} $env ${DEPLOY_COMPOSE_FILE_LIST[*]} --"
     json=$($DEPLOY_COMPOSE --profile '*' config --no-env-resolution --format json) || refuse "compose config failed, so the policy could not be checked."
     deploy_compose_policy "$root" "$json" "$DEPLOY_COMPOSE_APP" "$env" deploy_compose || refuse "$DEPLOY_COMPOSE_ERR"
     say "COMPOSE root's files: ${DEPLOY_COMPOSE_FILE_LIST[*]} at ${exported:0:12}, env $env, policy clean"
 }
 
-deploy_compose() { [ -n "${DEPLOY_COMPOSE:-}" ] || refuse "deploy_compose_init has not run."; DEPLOY_COMPOSE_BY_HAND=${BY_HAND:-0} $DEPLOY_COMPOSE "$@"; }
+deploy_compose() { [ -n "${DEPLOY_COMPOSE:-}" ] || refuse "deploy_compose_init has not run."; $DEPLOY_COMPOSE "$@"; }
 
 # A value from the app's .env, a plain file read as the app user (root never follows the app user's link);
 # a failed sudo returns 1 on stderr, never an empty value.
