@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Static rows over test.sh's selector and its one suite-container line; run as root (test.sh refuses
-# anyone else). container-test.sh [test.sh copy] judges a saved mutant. decision: deploy-lib-suite-runs-in-a-container
+# Static rows over test.sh's selector, its host-only list and its one suite-container line; run as root (test.sh
+# refuses anyone else). container-test.sh [test.sh copy] judges a saved mutant. decision: deploy-lib-suite-runs-in-a-container
 set -uo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,43 +33,69 @@ OUT="$(bash -- "${SUITE}" nosuchsection 2>&1)"; RC=$?
 case "${RC}:${OUT}" in 2:*'no section [nosuchsection]'*) pass 'an unknown section name exits 2, naming it' ;;
     *) fail "an unknown section name gave rc ${RC}: ${OUT}" ;; esac
 
-for named in 'buildhash' 'hook buildhash'; do
-    # shellcheck disable=SC2086 # two names are two words
-    OUT="$(bash -- "${SUITE}" --container ${named} 2>&1)"; RC=$?
-    case "${RC}:${OUT}" in 2:*'the buildhash section reads through sudo, which the suite container never has'*)
-        pass "--container ${named} refuses buildhash by name with rc 2, never a NOTE" ;;
-        *) fail "--container ${named} gave rc ${RC}: ${OUT}" ;; esac
+HOST_ONLY="$(sed -n 's/^HOST_ONLY=(\(.*\))$/\1/p' "${SUITE}")"
+if [ "$(grep -c '^HOST_ONLY=(' "${SUITE}")" != 1 ] || [ -z "${HOST_ONLY}" ]; then
+    fail 'test.sh carries no single one-line HOST_ONLY=(...) list'
+fi
+for s in ${HOST_ONLY}; do
+    grep -qx "${s}" <<<"${listed}" || fail "the host-only ${s} is not a section"
+    for named in "${s}" "hook ${s}"; do
+        # shellcheck disable=SC2086 # two names are two words
+        OUT="$(bash -- "${SUITE}" --container ${named} 2>&1)"; RC=$?
+        case "${RC}:${OUT}" in 2:*"the ${s} section is host-only"*)
+            pass "--container ${named} refuses the host-only ${s} by name with rc 2, never a NOTE" ;;
+            *) fail "--container ${named} gave rc ${RC}: ${OUT}" ;; esac
+    done
 done
 
-LINES="$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "${SUITE}" | grep -E '^[^#]*docker run .*deploy-lib-suite:ci')"
-if [ "$(grep -c . <<<"${LINES}")" -ne 1 ]; then
-    fail "test.sh carries $(grep -c . <<<"${LINES}") suite-container lines, not exactly one"
-elif ! grep -qE '^[[:space:]]+docker run .* engineering-standards/deploy-lib-suite:ci bash -- /src/test\.sh "\$@"$' <<<"${LINES}"; then
-    fail "the suite-container line is not one literal docker run of the literal image: ${LINES}"
-else
-    pass 'the suite container starts from one literal docker run of the literal image'
-fi
-if grep -q 'docker\.sock' <<<"${LINES}"; then fail 'the suite container mounts docker.sock, which is root on the host'
-else pass 'the suite container never mounts docker.sock'; fi
-if grep -qiE 'gitconfig|hooks|personal-identifiers|sudo' <<<"${LINES}"; then
-    fail 'the suite container reaches a gitconfig, the hooks dir, personal-identifiers or sudo'
-else pass 'the suite container reaches no gitconfig, hooks dir, personal-identifiers or sudo'; fi
-volumes="$(grep -oE -- '(^|[[:space:]])(-v|--volume)([= ]+[^ ]+|$)' <<<"${LINES}" | sed -E 's/^[[:space:]]*(-v|--volume)[= ]*//')"
-hardening=''
-for flag in '--rm' '--network none' '--cap-drop ALL' '--security-opt no-new-privileges:true'; do
-    [[ "${LINES}" == *" ${flag} "* ]] || hardening+=" [lacks ${flag}]"
+# A commit outside the fleet hook breaks S1: the suite container has no hook, so only host-only sections commit.
+GIT_COMMITS='(^|[^A-Za-z0-9_./-])(git|git_at|g|rg|/usr/bin/git|"?\$\{?GIT\}?"?)([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|-[A-Za-z-]+[^[:space:]]*))*[[:space:]]+(commit|commit-tree|merge|rebase|cherry-pick|am|stash|tag|revert|pull|notes|replace|fast-import|mktag|filter-branch|write-tree)([[:space:]);]|$)'
+commits_in() { grep -vE '^[[:space:]]*#' | grep -cE -- "${GIT_COMMITS}"; }
+committing="$(RE="${GIT_COMMITS}" awk '
+    BEGIN { re = ENVIRON["RE"] }
+    /^[a-z_][a-z0-9_]*\(\) \{/ { fn = $1; sub(/\(\)$/, "", fn); body[fn] = ""; if ($0 ~ /\}$/) { one = 1 } }
+    fn != "" { body[fn] = body[fn] $0 "\n" }
+    $0 !~ /^[[:space:]]*#/ && $0 ~ re { hit[fn == "" ? "TOP" : fn] = 1 }
+    /^\}/ || one { fn = ""; one = 0 }
+    END { for (f in hit) print f, (index(body[f], "[ -z \"${DEPLOY_LIB_TEST_BUNDLES:-}\" ] || { from_bundle") ? "bundled" : "commits") }
+' "${SUITE}")"
+leaks=''
+while read -r fn how; do
+    [ -n "${fn}" ] || continue
+    case " ${HOST_ONLY} hook " in *" ${fn#section_} "*) [ "${fn#section_}" != "${fn}" ] && continue ;; esac
+    [ "${how}" = bundled ] || leaks+=" [test.sh ${fn}]"
+done <<<"${committing}"
+files_run=()
+for s in ${listed}; do
+    case " ${HOST_ONLY} hook " in *" ${s} "*) continue ;; esac
+    while read -r f; do files_run+=("${f}"); done < <(sed -n "/^section_${s}() {/,/^}/p" "${SUITE}" \
+        | grep -oE '\$\{SCRIPT_DIR\}/[a-z0-9-]+\.sh' | sed 's|^\${SCRIPT_DIR}/||')
 done
-# shellcheck disable=SC2016 # the literal text test.sh carries, not an expansion
-[ "${volumes}" = '"${SCRIPT_DIR}:/src:ro"'$'\n''"${WORK}/bundles:/bundles:ro"' ] || hardening+=" [volumes: ${volumes//$'\n'/ }]"
-reach="$(grep -oE -- '--privileged|--(pid|ipc|uts|userns|cgroupns|device[a-z-]*|mount|volumes-from|tmpfs)([= ][^ ]+)?|(seccomp|apparmor)[=:]unconfined' <<<"${LINES}")"
-[ -z "${reach}" ] || hardening+=" [${reach//$'\n'/ }]"
-while read -r cap; do
-    [[ -z "${cap}" || "${cap}" =~ ^(CHOWN|FOWNER|DAC_OVERRIDE|SETUID|SETGID|SETPCAP)$ ]] || hardening+=" [adds ${cap}]"
-done < <(grep -oE -- '--cap-add[= ][^ ]+' <<<"${LINES}" | sed -E 's/^--cap-add[= ]//')
-if [ -z "${hardening}" ]; then
-    pass 'the suite container drops all caps, adds only named ones, has no network, no new privileges and mounts only the lib and the bundles, read-only'
+for f in "${SCRIPT_DIR}"/*.sh; do
+    case "${f##*/}" in test.sh|*-test.sh) ;; *) files_run+=("${f##*/}") ;; esac
+done
+for f in "${files_run[@]}"; do
+    [ -r "${SCRIPT_DIR}/${f}" ] || { leaks+=" [${f} unreadable]"; continue; }
+    [ "$(commits_in <"${SCRIPT_DIR}/${f}")" = 0 ] || leaks+=" [${f}]"
+done
+if [ -z "${committing}" ]; then
+    fail 'the commit scan found no commit in test.sh at all, so it judges nothing'
+elif [ -z "${leaks}" ]; then
+    pass "no section the suite container may run makes a commit (host-only: ${HOST_ONLY}; hook stays on the host)"
 else
-    fail "the suite container is not hardened:${hardening}"
+    fail "a section the suite container may run makes a commit:${leaks}"
+fi
+
+# Exact, so a variable, an extra mount, an env passthrough or a widened privilege all read as a change.
+EXPECTED_RUN='docker run --rm --network none --cap-drop ALL --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE --cap-add SETUID --cap-add SETGID --cap-add SETPCAP --security-opt no-new-privileges:true -e DEPLOY_LIB_TEST_BUNDLES=/bundles -v "${SCRIPT_DIR}:/src:ro" -v "${WORK}/bundles:/bundles:ro" engineering-standards/deploy-lib-suite:ci bash -- /src/test.sh "$@"'
+LINES="$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "${SUITE}" | grep -E '^[^#]*deploy-lib-suite:ci' | grep -E '(^|[^a-z_-])run([^a-z_-]|$)' \
+    | tr -s ' \t' ' ' | sed 's/^ //')"
+if [ "$(grep -c . <<<"${LINES}")" -ne 1 ]; then
+    fail "test.sh carries $(grep -c . <<<"${LINES}") suite-container run lines, not exactly one"
+elif [ "${LINES}" != "${EXPECTED_RUN}" ]; then
+    fail "the suite-container line is not the one expected docker run: ${LINES}"
+else
+    pass 'the suite container starts from exactly the expected docker run line'
 fi
 
 if [ "${fails}" -eq 0 ]; then printf '\ncontainer-test: all checks passed\n'; exit 0; fi

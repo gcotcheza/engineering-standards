@@ -8,8 +8,8 @@
 #   scripts/lib/deploy/test.sh resolve gated   named sections only (--list names them all)
 #   scripts/lib/deploy/test.sh --container [section...]   in a throwaway container; templates bundled here
 #
-# It reads no checkout, runs no docker, no gh and no heavy-work. Fixture commits run the
-# real fleet hook (S1); the hook canary reads its log, so the suite runs as root.
+# It reads no checkout, runs no gh and no heavy-work; docker only for --container. Fixture commits
+# run the real fleet hook (S1); the hook canary reads its log, so the suite runs as root.
 # FAKE_CALLS strings stay single-quoted on purpose: the driver eval's them. WORK defaults to
 # /srv/worker-scratch (root 755, exec), never TMPDIR: the lib refuses a 1777 /tmp; the container's /tmp is 755.
 # It carries a kind=lane .fleet-scratch label, so the scratch lint knows whose it is (card 537).
@@ -25,6 +25,10 @@ set -uo pipefail
 SECTIONS=(selfscan hook label vendoring repo selflocate resolve gated tree github scope ledger armed heavywork
     preflight summary dirty record plantedgit timeouts buildhash cleanup cleanup2 compose ownership configcache basevet literal)
 known_section() { local k; for k in "${SECTIONS[@]}"; do [ "${k}" = "$1" ] && return 0; done; return 1; }
+# Never in the suite container: buildhash reads through sudo; basevet and compose commit, and only the host has the hook.
+# container-test.sh and parts-sum-test.sh read this one line. decision: deploy-lib-suite-runs-in-a-container
+HOST_ONLY=(buildhash basevet compose)
+host_only() { local k; for k in "${HOST_ONLY[@]}"; do [ "${k}" = "$1" ] && return 0; done; return 1; }
 MODE=host
 case "${1:-}" in
     --list) printf '%s\n' "${SECTIONS[@]}"; exit 0 ;;
@@ -32,19 +36,18 @@ case "${1:-}" in
 esac
 RUN_SECTIONS=("${SECTIONS[@]}")
 [ "$#" -eq 0 ] || RUN_SECTIONS=("$@")
-# deploy_build_hash reads through sudo, and the suite container never has the sudo hop.
 if [ "${MODE}" = container ] && [ "$#" -eq 0 ]; then
     RUN_SECTIONS=()
-    for s in "${SECTIONS[@]}"; do [ "${s}" = buildhash ] || RUN_SECTIONS+=("${s}"); done
-    printf 'NOTE: --container runs every section but buildhash, which needs sudo: run it in host mode\n' >&2
+    for s in "${SECTIONS[@]}"; do host_only "${s}" || RUN_SECTIONS+=("${s}"); done
+    printf 'NOTE: --container runs every section but the host-only %s: run those in host mode\n' "${HOST_ONLY[*]}" >&2
 fi
 for s in "${RUN_SECTIONS[@]}"; do
     [ -n "${s}" ] || { printf 'an empty section name selects nothing; the sections: %s\n' "${SECTIONS[*]}" >&2; exit 2; }
     known_section "${s}" || { printf 'no section [%s]; the sections: %s\n' "${s}" "${SECTIONS[*]}" >&2; exit 2; }
     [ -z "${DEPLOY_LIB_TEST_BUNDLES:-}" ] || [ "${s}" != hook ] \
         || { printf 'the hook section runs on the host, never in the suite container\n' >&2; exit 2; }
-    [ "${MODE}" = host ] && [ -z "${DEPLOY_LIB_TEST_BUNDLES:-}" ] || [ "${s}" != buildhash ] \
-        || { printf 'the buildhash section reads through sudo, which the suite container never has: run it in host mode\n' >&2; exit 2; }
+    [ "${MODE}" = host ] && [ -z "${DEPLOY_LIB_TEST_BUNDLES:-}" ] || ! host_only "${s}" \
+        || { printf 'the %s section is host-only (sudo, or fixture commits that need the fleet hook): run it in host mode\n' "${s}" >&2; exit 2; }
 done
 [ "${MODE}" = host ] || [ -z "${DEPLOY_LIB_DIR:-}" ] \
     || { printf 'DEPLOY_LIB_DIR red proofs run on the host: the container mounts this directory only\n' >&2; exit 2; }
@@ -3230,13 +3233,6 @@ OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" bash -- "${SCRIPT_DIR}/compose-test.sh" 2>&1)
 RC=$?
 contains 'compose-test.sh passes as root' "${OUT}" 'compose-test: all checks passed'
 equals 'compose-test.sh exits' "${RC}" 0
-SUDO_SKIPS="$(grep -cx 'skip env value: read as the app user (sudo) (the suite container has no sudo)' <<<"${OUT}")"
-if [ -n "${DEPLOY_LIB_TEST_BUNDLES:-}" ] && [ -e /.dockerenv ]; then
-    [ "${SUDO_SKIPS}" = 1 ] || fail "compose-test.sh in the suite container skipped its sudo case ${SUDO_SKIPS} times, not exactly once"
-elif [ "${SUDO_SKIPS}" != 0 ]; then
-    printf 'compose-test.sh skipped its real-sudo case on the host, which must always run it\n' >&2; exit 1
-fi
-
 }
 
 # --- 8b. root's ownership repair (card 363): its own suite, which the red proofs also run as nobody ---
@@ -3326,7 +3322,7 @@ equals 'a name that is not a variable name fails the guard' "$?:${OUT}" '1:LITER
 needs_templates() {
     local s
     for s in "$@"; do
-        case "${s}" in label|vendoring|compose|ownership|configcache|basevet|literal) ;; *) return 0 ;; esac
+        case "${s}" in label|vendoring|ownership|configcache|literal) ;; *) return 0 ;; esac
     done
     return 1
 }
