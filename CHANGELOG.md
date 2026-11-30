@@ -5,8 +5,9 @@
 CRITICAL and a HIGH a fresh pull did not. `deploy_compose` now gives every build a fresh base, through one helper,
 `deploy_compose_pull_args`: `build` reaches docker as `build --pull`; an `up`, `run` or `create` with `--build`
 first runs `build --pull` of the same profiles and services, then the caller's call unchanged (`up --pull` sets
-only the image pull policy). A call that names `--pull` itself (reflection's `build --pull`, `--pull never`) and a
-`--gated-by-hand` deploy are left as they are. App `deploy.sh` lines do not change. The suite's fixture moves to
+only the image pull policy, so any value but `--pull never` still gets the pre-build). A `build` that names `--pull`
+itself (reflection's `build --pull`), an `up`/`run`/`create --pull never` and a `--gated-by-hand` deploy are left as
+they are; orbit's `build --pull=false` is named under what stays open (orbit card 1504). App `deploy.sh` lines do not change. The suite's fixture moves to
 `compose-fixture.sh`, shared with the new `compose-pull-test.sh`; mutants: `scripts/deploy-lib-pull-mutants.txt`.
 Open: implicit builds of a missing image, rollback blocks, a pre-pull before the fast-forward, and the base digest
 in the deploy log (decision: deploy-builds-pull-their-base). Every header is re-stamped for 2026-11-28.
@@ -17,9 +18,10 @@ N`. The exit code is unchanged; refusing from a dated switch (proposed 2026-12-1
 mutants: `scripts/gate-image-tags-pull-mutants.txt`.
 **The dated switch.** From `PULL_REFUSE_FROM` (2026-12-12, UTC; `GATE_IMAGE_TAGS_TODAY` pins the day for tests and
 must be YYYY-MM-DD) each such build is a `FAIL` naming the project root and `script:line`, and the check exits 1;
-before it, the NOTE (now naming the root too) leaves the exit code alone. Only an allow-list pulls: bare `--pull`
-or `--pull=true` on `build`/`docker build`/`buildx build`, `--pull always`/`--pull=always` on `up`/`run`/`create
---build`; any other value, a variable, or none fails closed. Cases 99-104; 33 mutants.
+before it, the NOTE (now naming the root too) leaves the exit code alone. Only a `build --pull` pulls a base: bare
+`--pull` or `--pull=true` on `build`/`docker build`/`buildx build`; any other value, a variable, or none fails closed.
+An `up`/`run`/`create --build` is always noted, whatever its `--pull`, and `--build` is read among the options only
+(a `run` stops at its service). Cases 99-106; 35 mutants.
 
 ## 2026-11-28 — S8: a security fix that is not truly urgent rides in the app's round PR (VERSION 2026-11-28)
 **Card 1435** (Ghie, 2026-11-28). S8 said every security fix is its own pull request; Ghie ruled that each app

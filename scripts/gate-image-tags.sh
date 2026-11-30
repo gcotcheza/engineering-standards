@@ -475,25 +475,30 @@ read_gate_sets() {
             return v
         }
         function bad(t) { BAD = BAD (BAD ? "; " : "") t }
-        # The words from p to the end of the command: does this build pull its base? Only an
-        # allow-listed --pull does; the last one wins. strflag: the flag takes a value (compose up|run|create).
-        function pullnote(p, cnt, strflag,   t, v, why, pulls) {
+        # The words from p to the end of a build: does it pull its base? Only a bare --pull or
+        # --pull=true does; the last one wins.
+        function pullnote(p, cnt,   t, v, why, pulls) {
             why = "none"; pulls = 0
             for (; p <= cnt && T[p] !~ /^[;()}|&<>]$/; p++) {
                 t = T[p]; gsub("[\"" q "]", "", t)
                 if (t == "--pull" || t ~ /^--pull=/) {
-                    if (t != "--pull") v = substr(t, 8)
-                    else if (!strflag) v = "true"
-                    else v = T[p + 1]
+                    v = (t == "--pull") ? "true" : substr(t, 8)
                     gsub("[\"" q "]", "", v)
-                    pulls = (strflag ? v == "always" : v == "true")
+                    pulls = (v == "true")
                     why = (v ~ /\$/) ? "unread" : "chose"
                 } else if (t ~ /\$/ && why == "none") why = "unread"
             }
             if (!pulls) out(sprintf("nopull\t%s\t%d\t%s\n", script, CURLN, why), 0)
         }
-        function hasword(p, cnt, w,   t) {
-            for (; p <= cnt && T[p] !~ /^[;()}|&<>]$/; p++) { t = T[p]; gsub("[\"" q "]", "", t); if (t == w) return 1 }
+        # Does an up|run|create name --build among its options? The first service word of a run ends them.
+        function upbuilds(p, cnt, run,   t, skip) {
+            for (; p <= cnt && T[p] !~ /^[;()}|&<>]$/; p++) {
+                t = T[p]; gsub("[\"" q "]", "", t)
+                if (skip) skip = 0
+                else if (t == "--build") return 1
+                else if (t ~ /^(--pull|--attach|--exit-code-from|--no-attach|--scale|-t|--timeout|--wait-timeout|--cap-add|--cap-drop|--entrypoint|-e|--env|--env-from-file|-l|--label|--name|-p|--publish|-u|--user|-v|--volume|-w|--workdir)$/) skip = 1
+                else if (run && t !~ /^-/) return 0
+            }
             return 0
         }
         # A record is held back until the end: a file set defined for a wrapper
@@ -615,8 +620,8 @@ read_gate_sets() {
                 cnt = tokenize(LS[i], LM[i])
                 for (k = 1; k <= cnt; k++) {
                     start = 0; wrap = ""
-                    if (T[k] == "docker" && T[k + 1] == "build") pullnote(k + 2, cnt, 0)
-                    else if (T[k] == "docker" && T[k + 1] == "buildx" && T[k + 2] == "build") pullnote(k + 3, cnt, 0)
+                    if (T[k] == "docker" && T[k + 1] == "build") pullnote(k + 2, cnt)
+                    else if (T[k] == "docker" && T[k + 1] == "buildx" && T[k + 2] == "build") pullnote(k + 3, cnt)
                     if (T[k] == "docker" && T[k + 1] == "compose") start = k + 2
                     else if (T[k] == "docker-compose") start = k + 1
                     else {
@@ -661,7 +666,8 @@ read_gate_sets() {
                     }
                     if (subc == "" || subc ~ /\$[@*]/) subc = "-"
                     # decision: deploy-builds-pull-their-base
-                    if (subc == "build" || (subc ~ /^(up|run|create)$/ && hasword(p + 1, cnt, "--build"))) pullnote(p + 1, cnt, subc != "build")
+                    if (subc == "build") pullnote(p + 1, cnt)
+                    else if (subc ~ /^(up|run|create)$/ && upbuilds(p + 1, cnt, subc == "run")) out(sprintf("nopull\t%s\t%d\tupbuild\n", script, CURLN), 0)
                     # An array or function holding a file set but no subcommand
                     # of its own is judged where it is used, not where it is set.
                     if (wrap == "" && subc == "-") {
@@ -1046,8 +1052,9 @@ awk -F'\t' -v root="${ROOT}" -v odd="${ODD_LIST}" -v base="${BASE}" -v refuse="$
     $1 == "nopull" {
         nnopull++
         how = ($4 == "chose" ? "builds with a --pull that chose not to pull" \
+            : ($4 == "upbuild" ? "builds through --build, whose --pull never pulls the base (build --pull first, then drop --build)" \
             : ($4 == "unread" ? "builds, and this check could not tell whether it pulls (a word there is a variable)" \
-                : "builds without --pull"))
+                : "builds without --pull")))
         pullnotes = pullnotes sprintf("%s %s: %s:%d %s, so a cached base can ship holes upstream fixed (T9/S8, card 1400; refused from %s)\n", \
             (pullrefused ? "FAIL" : "NOTE:"), root, $2, $3, how, refuse)
         next

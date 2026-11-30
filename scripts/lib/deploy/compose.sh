@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-11-28 sha256:777edb03fecb7ab377b76d4ee01000009ff5ebcb43bb6d053af9b03fa0d4f3b5
+# fleet-deploy-lib 2026-11-28 sha256:f85df4c9482de475d3f4e79c6337e270aa617932f7fa3389837f5733f5c0dea2
 # shellcheck shell=bash
 # Root's compose reads no file the app user can edit: compose files exported beside this lib by
 # fleet-deploy, and root's /etc/fleet/app-env/<app>.env. docs/DECISIONS.md (backlog 320)
@@ -156,14 +156,18 @@ deploy_compose_buildcheck() { # root, run dir, config json -> 0, or 1 with DEPLO
 }
 
 # A build pulls its base: build gets --pull, an up/run/create --build first runs build --pull of its services.
-# A call with its own --pull, or a by-hand deploy, is left as it is. decision: deploy-builds-pull-their-base
+# A build with its own --pull, an up/run/create --pull never, or a by-hand deploy is left as it is. decision: deploy-builds-pull-their-base
 deploy_compose_pull_args() { # subcommand, compose args -> DEPLOY_COMPOSE_ARGS, DEPLOY_COMPOSE_PREBUILD
-    local sub=$1 a at='' value='' build='' globals=() svcs=()
+    local sub=$1 a at='' value='' pull='' build='' globals=() svcs=()
     shift
     DEPLOY_COMPOSE_ARGS=("$@") DEPLOY_COMPOSE_PREBUILD=()
     [ "${DEPLOY_COMPOSE_BY_HAND:-0}" != 1 ] || return 0
     for a in "$@"; do
-        if [ -n "$value" ]; then value=''; [ -n "$at" ] || globals+=("$a"); continue; fi
+        if [ -n "$value" ]; then
+            value=''; [ -n "$at" ] || globals+=("$a")
+            [ -z "$pull" ] || [ "$a" != never ] || return 0
+            pull=''; continue
+        fi
         if [ -z "$at" ]; then
             case $a in
                 --profile|--progress|--ansi|--parallel) globals+=("$a"); value=1 ;;
@@ -173,7 +177,9 @@ deploy_compose_pull_args() { # subcommand, compose args -> DEPLOY_COMPOSE_ARGS, 
             continue
         fi
         case $a in
-            --pull|--pull=*) return 0 ;;
+            --pull) [ "$sub" != build ] || return 0; value=1 pull=1 ;;
+            --pull=never) return 0 ;;
+            --pull=*) [ "$sub" != build ] || return 0 ;;
             --build) build=1 ;;
             --attach|--exit-code-from|--no-attach|--scale|-t|--timeout|--wait-timeout|--cap-add|--cap-drop|--entrypoint|-e|--env|--env-from-file|-l|--label|--name|-p|--publish|-u|--user|-v|--volume|-w|--workdir) value=1 ;;
             -*) ;;

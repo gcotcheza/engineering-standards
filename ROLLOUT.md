@@ -292,4 +292,4 @@ deploy-builds-pull-their-base.
 
 | Open work | What is missing | Owner |
 |---|---|---|
-| Every gate pulls its base before 2026-12-12 | The dated switch is built: from that day a gate build without an allow-listed `--pull` fails `gate-image-tags.sh`. Each project adds `--pull` (or `--pull always` on `up`/`run`/`create --build`) to its gate builds before then. | each project (its gate) |
+| Every gate pulls its base before 2026-12-12 | The dated switch is built: from that day a gate build without `build --pull` fails `gate-image-tags.sh`, and so does any `up`/`run`/`create --build`. Each project adds `--pull` to its gate builds and drops `--build` from the calls after them before then. | each project (its gate) |

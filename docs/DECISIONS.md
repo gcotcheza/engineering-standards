@@ -2566,9 +2566,11 @@ service; the rest is its command. App `deploy.sh` lines do not change, so a gate
 (scribly's) still matches.
 
 The lib adds the pull and never refuses a call without one: a refusal would turn ten deploys red for a
-line they cannot see. It leaves a call alone when the caller already names `--pull` in any form
-(reflection's `build --pull`, an explicit `--pull never` or `--pull=false`), so a pull is never doubled
-and a caller's stated policy is never overridden. It also leaves alone a deploy with `--gated-by-hand`
+line they cannot see. It leaves a `build` alone when the caller already names `--pull` in any form
+(reflection's `build --pull`, an explicit `--pull=false`), so a pull is never doubled and a caller's
+stated policy is never overridden. On `up`, `run` or `create --build` only `--pull never` (or
+`--pull=never`) opts out of the pre-build: any other value there (`always`, `missing`, `build`) sets
+the image policy and pulls no base, so it must not skip the `build --pull`. It also leaves alone a deploy with `--gated-by-hand`
 (`BY_HAND=1`): the rescue route must work while the registry is down. Every app calls
 `$DEPLOY_COMPOSE` directly, so `deploy_compose_init` bakes the route into that command as compose.sh's
 `run-by-hand` mode; an inherited `DEPLOY_COMPOSE_BY_HAND` cannot skip the pull of a gated deploy.
@@ -2580,16 +2582,20 @@ image is missing) is compose's own and does not pull; covering it would mean pre
 fast-forward, so a registry outage fails a deploy that has already landed; pulling the bases named by
 the exported `buildcheck/` Dockerfiles before the fast-forward is the fix, and it needs a call in each
 app's `deploy.sh`. Each app runs its own vendored copy of this lib, exported by fleet-deploy from the
-app's `scripts/`, so the change reaches a deploy only once that app re-vendors it.
+app's `scripts/`, so the change reaches a deploy only once that app re-vendors it. orbit's `deploy.sh`
+(line 410 on 2026-11-30) calls `build --pull=false`, a stated policy this lib leaves alone, so orbit
+never builds on a fresh base and nothing flags it; orbit card 1504 owns that line.
 
 The gate half. `scripts/gate-image-tags.sh` already reads each gate script's compose calls and their
 subcommands, so it is where a gate is told. A `build`, an `up`, `run` or `create` with `--build`, or a
 raw `docker build` / `docker buildx build` that names no `--pull` prints `NOTE: <root>: <file>:<line>
-builds without --pull`. Only an allow-list pulls, so a value nobody listed fails closed: on the
-boolean-flag calls (`build`, raw `build`/`buildx build`) a bare `--pull` or `--pull=true`, and on
-`up`/`run`/`create --build`, whose `--pull` takes a value, `--pull always` or `--pull=always`. Any other
-`--pull` (`false`, `never`, `missing`, `build`, `1`, none after a bare one) says it chose not to pull;
-a variable as its value, or among the words, says the check could not tell. The last `--pull` wins.
+builds without --pull`. Only a `build --pull` pulls a base, so on a `build` or raw `build`/`buildx
+build` only a bare `--pull` or `--pull=true` counts, and the last `--pull` wins; any other value (`false`,
+`never`, `1`) says it chose not to pull, and a variable as its value, or among the words, says the check
+could not tell. An `up`, `run` or `create --build` is always noted, whatever its `--pull`, because that
+flag is the image policy and never pulls the FROM base: a gate pulls with `build --pull` and then drops
+`--build`. `--build` is looked for among the options only, skipping the value of an option that takes
+one; a `run` stops at its first service word, since the words after it are the command.
 The count is the summary's `builds without pull: N`. Before `PULL_REFUSE_FROM` (2026-12-12) these are
 NOTEs and the exit code is unchanged; from that UTC day each one is `FAIL <root>: …`, the summary adds
 `gate-image-tags: N gate build(s) do not pull their base` and the check exits 1. The day is `date -u

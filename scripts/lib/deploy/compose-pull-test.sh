@@ -31,6 +31,21 @@ equals 'pull: run --build pulls for its one service, never its command words' "$
 cfx pull-never
 crun "${INIT}; deploy_compose up -d --pull never --build web"
 equals 'pull: up --build with the caller'"'"'s --pull never builds nothing first' "$(pcalls)" 'up -d --pull never --build web'
+cfx pull-never-eq
+crun "${INIT}; deploy_compose up -d --pull=never --build web"
+equals 'pull: and so does --pull=never' "$(pcalls)" 'up -d --pull=never --build web'
+cfx pull-up-always
+crun "${INIT}; deploy_compose up --build --pull always web"
+equals 'pull: up --build --pull always still builds with --pull first (up --pull pulls images, not the base)' "$(pcalls)" \
+    $'build --pull web\nup --build --pull always web'
+cfx pull-run-missing
+crun "${INIT}; deploy_compose run --build --pull=missing --rm app php artisan migrate"
+equals 'pull: run --build --pull=missing still builds its one service with --pull first' "$(pcalls)" \
+    $'build --pull app\nrun --build --pull=missing --rm app php artisan migrate'
+cfx pull-other-never
+crun "${INIT}; deploy_compose run --build --pull always -w never app true"
+equals 'pull: a later option whose value is never is no --pull never' "$(pcalls)" \
+    $'build --pull app\nrun --build --pull always -w never app true'
 cfx pull-plain
 crun "${INIT}; deploy_compose up -d; deploy_compose exec -T app true; deploy_compose create app"
 equals 'pull: up, exec and create without --build are unchanged' "$(pcalls)" $'up -d\nexec -T app true\ncreate app'
