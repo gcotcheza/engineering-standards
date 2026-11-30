@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-30 — the deploy lib test takes its work dir parent as a parameter (deploy-lib VERSION 2026-11-30; the standard is unchanged and VERSION is not bumped)
+**Card 1518 option B.** `scripts/lib/deploy/test.sh` now makes its work dir under `DEPLOY_LIB_TEST_TMP`, default
+`/srv/worker-scratch`, so a gate can point it elsewhere. The lib's own files are unchanged; every header is
+re-stamped for 2026-11-30 so one lib version names one tree.
+
 ## 2026-11-28 — S8: a security fix that is not truly urgent rides in the app's round PR (VERSION 2026-11-28)
 **Card 1435** (Ghie, 2026-11-28). S8 said every security fix is its own pull request; Ghie ruled that each app
 runs one round PR and one gate, S8 fixes included unless truly urgent. A truly urgent fix (a hole a stranger can
