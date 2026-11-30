@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-30 — deploy lib: deploy-on-merge's judge is one lib function (deploy lib 2026-11-30)
+**Card 1492** (advisor ruling, 2026-11-30). `scripts/lib/deploy/judge.sh` holds `judge_main`, lifted from the
+eleven apps' copies with health-tracker's three extra checks (MIRROR DISAGREES, a clock that reads whole
+seconds, MAIN MOVED), and `judge_rows`, the rows the head owes, read after the app's classify. Every app value
+is an input, and every refusal names the same route, `fleet-deploy <app> <PR#> by the runbook`. No app sources
+it yet; each switches in its own round. `judge-test.sh` holds it, and `scripts/deploy-lib-judge-mutants.txt`
+is its T5 table. Decision: `deploy-judge-is-one-lib-function`.
+
 ## 2026-11-28 — S8: a security fix that is not truly urgent rides in the app's round PR (VERSION 2026-11-28)
 **Card 1435** (Ghie, 2026-11-28). S8 said every security fix is its own pull request; Ghie ruled that each app
 runs one round PR and one gate, S8 fixes included unless truly urgent. A truly urgent fix (a hole a stranger can
