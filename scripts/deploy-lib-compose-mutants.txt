@@ -1,5 +1,5 @@
 # T5 guard-deletion mutants for compose.sh's two "not in the merged commit" refusals (card 1478), for scripts/guard-mutants.sh.
-#   COMPOSE_TEST=$PWD/scripts/lib/deploy/compose-test.sh TMPDIR=<dir> scripts/guard-mutants.sh scripts/lib/deploy/compose.sh scripts/deploy-lib-compose-mutants.txt
+#   COMPOSE_TEST=$PWD/scripts/lib/deploy/compose-test.sh TMPDIR=<a dir nobody can traverse, e.g. mode 755> scripts/guard-mutants.sh scripts/lib/deploy/compose.sh scripts/deploy-lib-compose-mutants.txt
 # Run as root; each case copies config-cache.sh and ownership.sh beside the mutant, as fleet-deploy's export holds them.
 cm-untracked@@cp -p -- "${COMPOSE_TEST%/*}/config-cache.sh" "${COMPOSE_TEST%/*}/ownership.sh" "${MUTANT_TARGET%/*}/" && DEPLOY_LIB_DIR="${MUTANT_TARGET%/*}" bash "$COMPOSE_TEST"@@        [ -f "$bc/$rel" ] || { DEPLOY_COMPOSE_ERR="$f is not in the merged commit (untracked, or a link), so nothing is built"; return 1; }@@
 cm-ctx-file@@cp -p -- "${COMPOSE_TEST%/*}/config-cache.sh" "${COMPOSE_TEST%/*}/ownership.sh" "${MUTANT_TARGET%/*}/" && DEPLOY_LIB_DIR="${MUTANT_TARGET%/*}" bash "$COMPOSE_TEST"@@            [ -f "$bc/${f#"$root"/}" ] || { DEPLOY_COMPOSE_ERR="$f is not in the merged commit, so nothing is built"; return 1; }@@
