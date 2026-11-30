@@ -40,6 +40,7 @@ usage() { printf 'usage: gate-image-tags.sh [project-root]\n' >&2; exit 2; }
 case "${1:-}" in -h|--help) usage ;; esac
 
 # decision: gate-image-tags-awk-in-files
+MISSING_AWK=''
 for awkfile in /srv/engineering-standards/scripts/gate-image-tags.d/read-images.awk \
                /srv/engineering-standards/scripts/gate-image-tags.d/read-gate-sets.awk \
                /srv/engineering-standards/scripts/gate-image-tags.d/compose-name.awk \
@@ -47,8 +48,9 @@ for awkfile in /srv/engineering-standards/scripts/gate-image-tags.d/read-images.
                /srv/engineering-standards/scripts/gate-image-tags.d/tag-sourced-assignments.awk \
                /srv/engineering-standards/scripts/gate-image-tags.d/source-lines.awk \
                /srv/engineering-standards/scripts/gate-image-tags.d/judge-records.awk; do
-    [ -r "${awkfile}" ] || { printf 'gate-image-tags: awk program %s is missing — nothing was examined, so this is refused, not passed (C9)\n' "${awkfile}" >&2; exit 2; }
+    [ -r "${awkfile}" ] || MISSING_AWK="${MISSING_AWK:-${awkfile}}"
 done
+[ -z "${MISSING_AWK}" ] || { printf 'gate-image-tags: awk program %s is missing — nothing was examined, so this is refused, not passed (C9)\n' "${MISSING_AWK}" >&2; exit 2; }
 ROOT="${1:-.}"
 [ -d "${ROOT}" ] || { printf 'gate-image-tags: not a directory: %s\n' "${ROOT}" >&2; exit 2; }
 ROOT="$(cd -- "${ROOT}" && pwd)"
