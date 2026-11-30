@@ -1612,14 +1612,22 @@ run locale2e
 matches 'case 86d: the e2e file is the gate side' "${OUT}" 'gate: +docker-compose\.local-e2e\.yml:5$'
 equals  'case 86d: exit code' "${RC}" 1
 
-# --- 89. an awk program file is missing -> refused before anything is read ------
-mkdir -p "${WORK}/noawk"
-sed "s|${CENTRAL_AWK}|${WORK}/noawk/|g" "${CHECK}" >"${WORK}/noawk/gate-image-tags.sh"
-OUT="$(timeout 60 bash "${WORK}/noawk/gate-image-tags.sh" "${WORK}/eslib" 2>&1)"; RC=$?
-matches 'case 89: a missing awk program is refused, by name' "${OUT}" \
-    '^gate-image-tags: awk program .*/noawk/read-images\.awk is missing — nothing was examined, so this is refused, not passed \(C9\)$'
-lacks   'case 89: and no root was examined' "${OUT}" '^gate-image-tags: /'
-equals  'case 89: exit code' "${RC}" 2
+# --- 89. any one awk program file missing, or empty -> refused before anything is read
+for awkname in read-images read-gate-sets compose-name deploy-lib-reads-only \
+               tag-sourced-assignments source-lines judge-records; do
+    for broken in missing empty; do
+        dir="${WORK}/awk-${broken}-${awkname}"
+        mkdir -p "${dir}"
+        cp -p "${SCRIPT_DIR}/gate-image-tags.d/"*.awk "${dir}/"
+        if [ "${broken}" = missing ]; then rm -f "${dir:?}/${awkname:?}.awk"; else : >"${dir}/${awkname}.awk"; fi
+        sed "s|${CENTRAL_AWK}|${dir}/|g" "${CHECK}" >"${dir}/gate-image-tags.sh"
+        OUT="$(timeout 60 bash "${dir}/gate-image-tags.sh" "${WORK}/eslib" 2>&1)"; RC=$?
+        matches "case 89 ${broken} ${awkname}: the awk program is refused, by name" "${OUT}" \
+            "^gate-image-tags: awk program .*/awk-${broken}-${awkname}/${awkname}\\.awk is missing or empty — nothing was examined, so this is refused, not passed \\(C9\\)\$"
+        lacks   "case 89 ${broken} ${awkname}: and no root was examined" "${OUT}" '^gate-image-tags: /'
+        equals  "case 89 ${broken} ${awkname}: exit code" "${RC}" 2
+    done
+done
 
 # --- 87/88. the repo's own check, by a relative path and by its exec bit -> case 65's verdict
 # Paths a root-exec guard resolves from this file's own dir, so it reads the check; a mutant runs from a copied scripts/.

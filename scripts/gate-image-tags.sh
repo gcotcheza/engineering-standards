@@ -48,9 +48,9 @@ for awkfile in /srv/engineering-standards/scripts/gate-image-tags.d/read-images.
                /srv/engineering-standards/scripts/gate-image-tags.d/tag-sourced-assignments.awk \
                /srv/engineering-standards/scripts/gate-image-tags.d/source-lines.awk \
                /srv/engineering-standards/scripts/gate-image-tags.d/judge-records.awk; do
-    [ -r "${awkfile}" ] || MISSING_AWK="${MISSING_AWK:-${awkfile}}"
+    { [ -f "${awkfile}" ] && [ -r "${awkfile}" ] && [ -s "${awkfile}" ]; } || MISSING_AWK="${MISSING_AWK:-${awkfile}}"
 done
-[ -z "${MISSING_AWK}" ] || { printf 'gate-image-tags: awk program %s is missing — nothing was examined, so this is refused, not passed (C9)\n' "${MISSING_AWK}" >&2; exit 2; }
+[ -z "${MISSING_AWK}" ] || { printf 'gate-image-tags: awk program %s is missing or empty — nothing was examined, so this is refused, not passed (C9)\n' "${MISSING_AWK}" >&2; exit 2; }
 ROOT="${1:-.}"
 [ -d "${ROOT}" ] || { printf 'gate-image-tags: not a directory: %s\n' "${ROOT}" >&2; exit 2; }
 ROOT="$(cd -- "${ROOT}" && pwd)"
