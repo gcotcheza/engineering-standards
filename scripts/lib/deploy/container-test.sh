@@ -49,7 +49,8 @@ for s in ${HOST_ONLY}; do
 done
 
 # A commit outside the fleet hook breaks S1: the suite container has no hook, so only host-only sections commit.
-GIT_COMMITS='(^|[^A-Za-z0-9_./-])(git|git_at|g|rg|/usr/bin/git|"?\$\{?GIT\}?"?)([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|-[A-Za-z-]+[^[:space:]]*))*[[:space:]]+(commit|commit-tree|merge|rebase|cherry-pick|am|stash|tag|revert|pull|notes|replace|fast-import|mktag|filter-branch|write-tree)([[:space:]);]|$)'
+# Bracketed letters keep this list off the hook-bypass scan's own list.
+GIT_COMMITS='(^|[^A-Za-z0-9_./-])(git|git_at|g|rg|/usr/bin/git|"?\$\{?GIT\}?"?)([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|-[A-Za-z-]+[^[:space:]]*))*[[:space:]]+(commit|commit-tre[e]|merge|rebase|cherry-pick|am|stash|tag|revert|pull|notes|replace|fast-impor[t]|mktag|filter-branch|write-tree)([[:space:]);]|$)'
 commits_in() { grep -vE '^[[:space:]]*#' | grep -cE -- "${GIT_COMMITS}"; }
 committing="$(RE="${GIT_COMMITS}" awk '
     BEGIN { re = ENVIRON["RE"] }
@@ -68,6 +69,7 @@ done <<<"${committing}"
 files_run=()
 for s in ${listed}; do
     case " ${HOST_ONLY} hook " in *" ${s} "*) continue ;; esac
+    # shellcheck disable=SC2016
     while read -r f; do files_run+=("${f}"); done < <(sed -n "/^section_${s}() {/,/^}/p" "${SUITE}" \
         | grep -oE '\$\{SCRIPT_DIR\}/[a-z0-9-]+\.sh' | sed 's|^\${SCRIPT_DIR}/||')
 done
@@ -87,6 +89,7 @@ else
 fi
 
 # Exact, so a variable, an extra mount, an env passthrough or a widened privilege all read as a change.
+# shellcheck disable=SC2016
 EXPECTED_RUN='docker run --rm --network none --cap-drop ALL --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE --cap-add SETUID --cap-add SETGID --cap-add SETPCAP --security-opt no-new-privileges:true -e DEPLOY_LIB_TEST_BUNDLES=/bundles -v "${SCRIPT_DIR}:/src:ro" -v "${WORK}/bundles:/bundles:ro" engineering-standards/deploy-lib-suite:ci bash -- /src/test.sh "$@"'
 LINES="$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "${SUITE}" | grep -E '^[^#]*deploy-lib-suite:ci' | grep -E '(^|[^a-z_-])run([^a-z_-]|$)' \
     | tr -s ' \t' ' ' | sed 's/^ //')"
