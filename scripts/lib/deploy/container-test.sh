@@ -51,17 +51,17 @@ done
 # A commit outside the fleet hook breaks S1: the suite container has no hook, so only host-only sections commit.
 # Bracketed letters keep this list off the hook-bypass scan's own list.
 GIT_COMMITS='(^|[^A-Za-z0-9_./-])(git|git_at|g|rg|/usr/bin/git|"?\$\{?GIT\}?"?)([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|-[A-Za-z-]+[^[:space:]]*))*[[:space:]]+"?(commit|commit-tre[e]|merge|rebase|cherry-pick|am|stash|tag|revert|pull|notes|replace|fast-impor[t]|mktag|filter-branch|write-tree)"?([[:space:]);]|$)'
-commits_in() { grep -vE '^[[:space:]]*#' | grep -cE -- "${GIT_COMMITS}"; }
-committing="$(RE="${GIT_COMMITS}" awk '
-    BEGIN { re = ENVIRON["RE"] }
-    BEGIN { guard = "[ -z \"${DEPLOY_LIB_TEST_BUNDLES:-}\" ] || { from_bundle" }
-    /^[a-z_][a-z0-9_]*\(\) \{/ { fn = $1; sub(/\(\)$/, "", fn); if ($0 ~ /\}$/) { one = 1 } }
+code_lines() { grep -vE '^[[:space:]]*#' | sed -e ':a' -e '/\\$/N; s/\\\n//; ta'; }
+commits_in() { code_lines | grep -cE -- "${GIT_COMMITS}"; }
+committing="$(code_lines <"${SUITE}" | RE="${GIT_COMMITS}" awk '
+    BEGIN { re = ENVIRON["RE"]; guard = "[ -z \"${DEPLOY_LIB_TEST_BUNDLES:-}\" ] || { from_bundle" }
+    /^[a-z_][a-z0-9_]*\(\) \{/ { fn = $1; sub(/\(\)$/, "", fn); delete guarded[fn]; if ($0 ~ /\}$/) { one = 1 } }
     { key = fn == "" ? "TOP" : fn; at = index($0, guard) }
-    at && substr($0, 1, at - 1) ~ /^[[:space:]]*$/ { guarded[key] = 1 }
-    $0 !~ /^[[:space:]]*#/ && $0 ~ re { hit[key] = 1; if (!guarded[key]) bare[key] = 1 }
+    at && substr($0, 1, at - 1) ~ /^[[:space:]]*$/ { guarded[fn] = 1 }
+    $0 ~ re { hit[key] = 1; if (!guarded[key]) bare[key] = 1 }
     /^\}/ || one { fn = ""; one = 0 }
     END { for (f in hit) print f, (f in bare ? "commits" : "bundled") }
-' "${SUITE}")"
+')"
 leaks=''
 while read -r fn how; do
     [ -n "${fn}" ] || continue
@@ -92,7 +92,7 @@ fi
 
 # shellcheck disable=SC2016
 EXPECTED_RUN='docker run --rm --network none --cap-drop ALL --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE --cap-add SETUID --cap-add SETGID --cap-add SETPCAP --security-opt no-new-privileges:true -e DEPLOY_LIB_TEST_BUNDLES=/bundles -v "${SCRIPT_DIR}:/src:ro" -v "${WORK}/bundles:/bundles:ro" engineering-standards/deploy-lib-suite:ci bash -- /src/test.sh "$@"'
-LINES="$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "${SUITE}" | grep -vE '^[[:space:]]*#' | grep -F 'deploy-lib-suite:ci' | grep -E '(^|[^a-z_-])run([^a-z_-]|$)' \
+LINES="$(code_lines <"${SUITE}" | grep -F 'deploy-lib-suite:ci' | grep -E '(^|[^a-z_-])run([^a-z_-]|$)' \
     | tr -s ' \t' ' ' | sed 's/^ //')"
 if [ "$(grep -c . <<<"${LINES}")" -ne 1 ]; then
     fail "test.sh carries $(grep -c . <<<"${LINES}") suite-container run lines, not exactly one"
