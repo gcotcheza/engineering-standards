@@ -51,9 +51,12 @@ done
 # A commit outside the fleet hook breaks S1: the suite container has no hook, so only host-only sections commit.
 # Bracketed letters keep this list off the hook-bypass scan's own list.
 GIT_COMMITS='(^|[^A-Za-z0-9_./-])(git|git_at|g|rg|/usr/bin/git|"?\$\{?GIT\}?"?)([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|-[A-Za-z-]+[^[:space:]]*))*[[:space:]]+"?(commit|commit-tre[e]|merge|rebase|cherry-pick|am|stash|tag|revert|pull|notes|replace|fast-impor[t]|mktag|filter-branch|write-tree)"?([[:space:]);]|$)'
-code_lines() { grep -vE '^[[:space:]]*#' | sed -e ':a' -e '/\\$/N; s/\\\n//; ta'; }
-commits_in() { code_lines | grep -cE -- "${GIT_COMMITS}"; }
-committing="$(code_lines <"${SUITE}" | RE="${GIT_COMMITS}" awk '
+uncommented() { grep -vE '^[[:space:]]*#'; }
+code_lines() { uncommented | sed -e ':a' -e '/\\$/N; s/\\\n//; ta'; }
+# Raw and joined both scanned: a hit in either is a commit (decision: deploy-lib-suite-runs-in-a-container).
+both_forms() { local text; text="$(cat)"; uncommented <<<"${text}"; code_lines <<<"${text}"; }
+commits_in() { both_forms | grep -cE -- "${GIT_COMMITS}"; }
+scan_commits() { RE="${GIT_COMMITS}" awk '
     BEGIN { re = ENVIRON["RE"]; guard = "[ -z \"${DEPLOY_LIB_TEST_BUNDLES:-}\" ] || { from_bundle" }
     /^[a-z_][a-z0-9_]*\(\) \{/ { fn = $1; sub(/\(\)$/, "", fn); delete guarded[fn]; if ($0 ~ /\}$/) { one = 1 } }
     { key = fn == "" ? "TOP" : fn; at = index($0, guard) }
@@ -61,7 +64,8 @@ committing="$(code_lines <"${SUITE}" | RE="${GIT_COMMITS}" awk '
     $0 ~ re { hit[key] = 1; if (!guarded[key]) bare[key] = 1 }
     /^\}/ || one { fn = ""; one = 0 }
     END { for (f in hit) print f, (f in bare ? "commits" : "bundled") }
-')"
+'; }
+committing="$({ uncommented <"${SUITE}" | scan_commits; code_lines <"${SUITE}" | scan_commits; } | sort -u)"
 leaks=''
 while read -r fn how; do
     [ -n "${fn}" ] || continue
@@ -88,6 +92,15 @@ elif [ -z "${leaks}" ]; then
     pass "no section the suite container may run makes a commit (host-only: ${HOST_ONLY}; hook stays on the host)"
 else
     fail "a section the suite container may run makes a commit:${leaks}"
+fi
+joined_comments=''
+for f in "${SUITE}" "${files_run[@]/#/${SCRIPT_DIR}/}"; do
+    [ "$(uncommented <"${f}" | grep -cE '[[:space:]]#.*\\$')" = 0 ] || joined_comments+=" [${f##*/}]"
+done
+if [ -z "${joined_comments}" ]; then
+    pass 'no trailing comment ends in a backslash, so the joined scan reads lines as bash does'
+else
+    fail "a trailing comment ends in a backslash, which the scans join and bash does not:${joined_comments}"
 fi
 
 # shellcheck disable=SC2016
