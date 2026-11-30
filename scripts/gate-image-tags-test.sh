@@ -74,7 +74,7 @@ gate_script() { mkdir -p "${WORK}/$1/scripts"; printf '%s\n' "$3" >"${WORK}/$1/s
 
 append() { printf '%s\n' "$3" >>"${WORK}/$1/$2"; }
 
-run() { OUT="$(bash "${CHECK}" "${WORK}/$1" 2>&1)"; RC=$?; }
+run() { OUT="$(bash -- "${CHECK}" "${WORK}/$1" 2>&1)"; RC=$?; }
 
 # --- 89-106. a gate build that does not pull its base is a NOTE, and a FAIL from 2026-12-12 (card 1400)
 # $1 project, $2 the e2e script; the baseline runs the same files with no build line.
@@ -83,7 +83,7 @@ pull_fixture() {
     service "$1" docker-compose.yml     "${3:-pc/app:latest}"
     gate_script "$1" e2e.sh "$2"
 }
-runat() { OUT="$(GATE_IMAGE_TAGS_TODAY="$1" bash "${CHECK}" "${WORK}/$2" 2>&1)"; RC=$?; }
+runat() { OUT="$(GATE_IMAGE_TAGS_TODAY="$1" bash -- "${CHECK}" "${WORK}/$2" 2>&1)"; RC=$?; }
 NOTE_TAIL='so a cached base can ship holes upstream fixed \(T9/S8, card 1400; refused from [0-9]{4}-[0-9]{2}-[0-9]{2}\)$'
 UPBUILD='builds through --build, whose --pull never pulls the base \(build --pull first, then drop --build\)'
 pull_cases() {
