@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-11-30 sha256:e76cb14cf2c3ba18483575be114e9db6690d568319c95a2c8a47fa0860d307e2
+# fleet-deploy-lib 2026-11-30 sha256:8fc4dc2e5c784f730772cc46889a232c11137035d50a2b166b3ec4ea67d65cde
 # shellcheck shell=bash
 # deploy-on-merge's judge: main as root's mirror fetched it, pinned as MERGE_SHA, refused unless GitHub's signed merge of a
 # head with the same tree, fresh, a fast-forward of root's record. The app classifies next, then judge_rows. decision: deploy-judge-is-one-lib-function
@@ -32,8 +32,17 @@ judge_mirror() {
     return "$rc"
 }
 
+# judge_mirror's stdout in JUDGE_OUT. Inside $(...) its timeout refusal exits only the subshell, so it is refused here.
+judge_mirror_out() {
+    local what=$1 rc=0
+    shift
+    JUDGE_OUT=$(judge_mirror "$@") || rc=$?
+    case "$rc:$JUDGE_OUT" in 0:*) ;; *:'REFUSED: '*) refuse "$what: ${JUDGE_OUT#REFUSED: }" ;; esac
+    return "$rc"
+}
+
 judge_main() {
-    local v raw parents nparents committer ts sig gf gk subject mtree hraw htree now live gh_main route
+    local v rc raw parents nparents committer ts sig gf gk subject mtree hraw htree now live gh_main route
     for v in $JUDGE_INPUTS; do [ -n "${!v:-}" ] || refuse "judge_main: $v is not set, so nothing is judged."; done
     route=$(judge_route)
     judge_record
@@ -42,7 +51,9 @@ judge_main() {
     judge_key_safe || refuse "the deploy key $SSH_KEY is not a regular file owned by uid $(id -u): INSTALL.md makes root's copy."
     judge_mirror fetch --quiet --no-tags "$MIRROR_URL" '+refs/heads/main:refs/heads/main' \
         || refuse "fetching main from $MIRROR_URL into $MIRROR failed; nothing is judged on a stale mirror."
-    MERGE_SHA=$(judge_mirror rev-parse --verify --quiet 'refs/heads/main^{commit}') || MERGE_SHA=''
+    judge_mirror_out "the mirror $MIRROR cannot name main after its fetch" rev-parse --verify --quiet 'refs/heads/main^{commit}' \
+        || JUDGE_OUT=''
+    MERGE_SHA=$JUDGE_OUT
     deploy_is_full_sha "$MERGE_SHA" || refuse "the mirror $MIRROR names no main after its fetch."
     say "JUDGING main $MERGE_SHA from $MIRROR"
     if [ "$MERGE_SHA" = "$RECORD" ]; then
@@ -50,12 +61,14 @@ judge_main() {
         exit 0
     fi
     # shellcheck disable=SC2086
-    gh_main=$(/usr/bin/timeout -k 5 "${DEPLOY_GIT_TIMEOUT:-300}" $GH api "repos/$FLEET_DEPLOY_REPO/branches/main" --jq .commit.sha) || gh_main=''
+    rc=0 gh_main=$(/usr/bin/timeout -k 5 "${DEPLOY_GIT_TIMEOUT:-300}" $GH api "repos/$FLEET_DEPLOY_REPO/branches/main" --jq .commit.sha) || rc=$?
+    case "$rc" in 0) ;; 124|137) refuse "gh did not answer in ${DEPLOY_GIT_TIMEOUT:-300}s for main of $FLEET_DEPLOY_REPO, so nothing is judged." ;; *) gh_main='' ;; esac
     deploy_is_full_sha "$gh_main" || refuse "gh named no full sha for main of $FLEET_DEPLOY_REPO, so nothing is judged."
     [ "$gh_main" = "$MERGE_SHA" ] \
         || refuse "MIRROR DISAGREES: GitHub names main $gh_main, the mirror $MIRROR fetched $MERGE_SHA; the next tick judges again."
 
-    raw=$(judge_mirror cat-file commit "$MERGE_SHA") || refuse "the mirror cannot read main $MERGE_SHA."
+    judge_mirror_out "the mirror cannot read main $MERGE_SHA" cat-file commit "$MERGE_SHA" || refuse "the mirror cannot read main $MERGE_SHA."
+    raw=$JUDGE_OUT
     parents=$(printf '%s\n' "$raw" | awk '/^$/ { exit } $1 == "parent" { print $2 }')
     nparents=$(printf '%s\n' "$parents" | awk 'NF { n++ } END { print n + 0 }')
     [ "$nparents" -eq 2 ] \
@@ -64,7 +77,8 @@ judge_main() {
     [[ $committer =~ ^committer\ GitHub\ \<noreply@github\.com\>\ ([0-9]+)\ [-+][0-9]{4}$ ]] \
         || refuse "main $MERGE_SHA was not committed by GitHub <noreply@github.com>: a merge made anywhere but GitHub does not deploy itself."
     ts=${BASH_REMATCH[1]}
-    IFS='|' read -r sig gf gk <<<"$(judge_mirror log -1 --format='%G?|%GF|%GK' "$MERGE_SHA")"
+    judge_mirror_out "the mirror cannot read the signature of main $MERGE_SHA" log -1 --format='%G?|%GF|%GK' "$MERGE_SHA" || JUDGE_OUT=''
+    IFS='|' read -r sig gf gk <<<"$JUDGE_OUT"
     case "$sig" in
         G|U) [ "$gf" = "$WEBFLOW_FPR" ] \
                  || refuse "main $MERGE_SHA is signed by ${gf:-an unnamed key}, not GitHub's web-flow key $WEBFLOW_FPR." ;;
@@ -77,7 +91,9 @@ judge_main() {
 
     HEAD_SHA=$(printf '%s\n' "$parents" | sed -n 2p)
     mtree=$(printf '%s\n' "$raw" | awk 'NR == 1 && $1 == "tree" { print $2 }')
-    hraw=$(judge_mirror cat-file commit "$HEAD_SHA") || refuse "the mirror cannot read head $HEAD_SHA, main's second parent."
+    judge_mirror_out "the mirror cannot read head $HEAD_SHA" cat-file commit "$HEAD_SHA" \
+        || refuse "the mirror cannot read head $HEAD_SHA, main's second parent."
+    hraw=$JUDGE_OUT
     htree=$(printf '%s\n' "$hraw" | awk 'NR == 1 && $1 == "tree" { print $2 }')
     [[ -n $mtree && $mtree == "$htree" ]] \
         || refuse "the tree of main $MERGE_SHA is not the tree of its head $HEAD_SHA, so what would deploy is not what was gated: merge main into the branch, gate that head, merge again."
@@ -92,7 +108,7 @@ judge_main() {
     # shellcheck disable=SC2086
     deploy_git_or_refuse $GIT fetch origin || refuse "git fetch origin failed in $ROOT; nothing is judged on a stale remote."
     # shellcheck disable=SC2086
-    deploy_git_or_refuse $GIT rev-parse origin/main || DEPLOY_GIT_OUT=''
+    deploy_git_or_refuse $GIT rev-parse --verify refs/remotes/origin/main || DEPLOY_GIT_OUT=''
     [ "$DEPLOY_GIT_OUT" = "$MERGE_SHA" ] \
         || refuse "MAIN MOVED: origin/main in $ROOT is ${DEPLOY_GIT_OUT:-unreadable}, not $MERGE_SHA, the mirror's main; the next tick judges the new tip."
     live=$(deploy_head_file) || refuse "$ROOT/.git/HEAD does not read as main at a full sha, so the live commit is unknown."

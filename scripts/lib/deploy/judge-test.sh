@@ -26,6 +26,7 @@ cat >"${BIN}/mirror-git" <<'SH'
 c=${2%/mirror.git} sub=$5
 [ ! -f "$c/fail-mirror-$sub" ] || exit 1
 [ "$sub" != fetch ] || [ ! -f "$c/hang" ] || exec sleep 10
+[ ! -f "$c/hang-$sub" ] || { h=$(cat "$c/hang-$sub"); [ -n "$h" ] && [ "$h" != "$7" ]; } || exec sleep 10
 [ "$sub $6" != 'cat-file commit' ] || [ ! -f "$c/fail-cat" ] || [ "$7" != "$(cat "$c/fail-cat")" ] || exit 1
 /usr/bin/git "$@"; rc=$?
 [ "$sub" != fetch ] || [ ! -f "$c/land-after-mirror-fetch" ] || /usr/bin/git -C "$c/origin.git" update-ref refs/heads/main "$(cat "$c/land-after-mirror-fetch")"
@@ -46,6 +47,7 @@ cat >"${BIN}/gh" <<'SH'
 #!/bin/sh
 c=$1; shift
 [ "$*" = 'api repos/gcotcheza/fixture/branches/main --jq .commit.sha' ] || exit 1
+[ ! -f "$c/gh-hang" ] || exec sleep 10
 [ ! -f "$c/gh-says" ] || { cat "$c/gh-says"; exit 0; }
 exec /usr/bin/git -C "$c/origin.git" rev-parse refs/heads/main
 SH
@@ -156,6 +158,8 @@ fixture hang "$MC"; cue hang; GIT_TIMEOUT=1; judge
 refused 'mirror git hangs' "git did not answer in 1s in the mirror ${CASE}/mirror.git: git fetch"
 fixture no-main "$MC"; cue fail-mirror-rev-parse; judge
 refused 'mirror names no main' "the mirror ${CASE}/mirror.git names no main after its fetch."
+fixture hang-rev-parse "$MC"; cue hang-rev-parse; GIT_TIMEOUT=1; judge
+refused 'mirror rev-parse hangs' "the mirror ${CASE}/mirror.git cannot name main after its fetch: git did not answer in 1s in the mirror ${CASE}/mirror.git: git rev-parse"
 fixture live "$MC" "$MC"; judge
 equals 'already live: exits 0' "$RC" 0
 contains 'already live: the sentence' "$OUT" "ALREADY LIVE main $MC is root's record (${CASE}/record/fixture.record); nothing to deploy."
@@ -163,10 +167,16 @@ absent 'already live: nothing pinned past it' "$OUT" 'PINNED'
 
 fixture gh-none "$MC"; cue gh-says nope; judge
 refused 'gh names no sha' 'gh named no full sha for main of gcotcheza/fixture, so nothing is judged.'
+fixture gh-hang "$MC"; cue gh-hang; GIT_TIMEOUT=1; judge
+refused 'gh hangs' 'gh did not answer in 1s for main of gcotcheza/fixture, so nothing is judged.'
 fixture disagrees "$MC"; cue land-after-mirror-fetch "$MNEW"; judge
 refused 'main lands after the mirror fetch' "MIRROR DISAGREES: GitHub names main $MNEW, the mirror ${CASE}/mirror.git fetched $MC; the next tick judges again."
 fixture cat-main "$MC"; cue fail-cat "$MC"; judge
 refused 'mirror cannot read main' "the mirror cannot read main $MC."
+fixture hang-cat-main "$MC"; cue hang-cat-file "$MC"; GIT_TIMEOUT=1; judge
+refused 'mirror cat-file of main hangs' "the mirror cannot read main $MC: git did not answer in 1s in the mirror ${CASE}/mirror.git: git cat-file"
+fixture hang-log "$MC"; cue hang-log; GIT_TIMEOUT=1; judge
+refused 'mirror log hangs' "the mirror cannot read the signature of main $MC: git did not answer in 1s in the mirror ${CASE}/mirror.git: git log"
 fixture squash "$MS"; judge
 refused 'one parent' "main $MS has 1 parent(s): only a two-parent merge from GitHub's merge button deploys from main; a person deploys a squash or rebase merge with ${ROUTE}."
 fixture someone "$MO"; judge
@@ -179,6 +189,8 @@ fixture unsigned "$MU"; judge
 refused 'unsigned' "main $MU carries no good GitHub signature (%G? N): a merge made anywhere but GitHub's merge button does not deploy itself."
 fixture cat-head "$MC"; cue fail-cat "$HC"; judge
 refused 'mirror cannot read head' "the mirror cannot read head $HC, main's second parent."
+fixture hang-cat-head "$MC"; cue hang-cat-file "$HC"; GIT_TIMEOUT=1; judge
+refused 'mirror cat-file of head hangs' "the mirror cannot read head $HC: git did not answer in 1s in the mirror ${CASE}/mirror.git: git cat-file"
 fixture tree "$MT"; judge
 refused 'tree differs' "the tree of main $MT is not the tree of its head $HC, so what would deploy is not what was gated: merge main into the branch, gate that head, merge again."
 fixture clock "$MC"; NOW=soon; judge
@@ -191,6 +203,8 @@ fixture live-fetch "$MC"; cue fail-live-fetch; judge
 refused 'live fetch fails' "git fetch origin failed in ${CASE}/root; nothing is judged on a stale remote."
 fixture moved "$MC"; cue land-before-live-fetch "$MNEW"; judge
 refused 'main lands before the live fetch' "MAIN MOVED: origin/main in ${CASE}/root is $MNEW, not $MC, the mirror's main; the next tick judges the new tip."
+fixture tag-shadow "$MC"; git -C "${CASE}/root" tag origin/main "$L"; judge
+equals 'a tag named origin/main does not shadow the remote: judged' "$RC" 0
 fixture pinned "$MC"; cue land-after-live-fetch "$MNEW"; judge
 equals 'main lands after the live fetch: judged' "$RC" 0
 contains 'main lands after the live fetch: the pinned merge is returned' "$OUT" "PINNED $MC $HC 9"
