@@ -23,6 +23,12 @@ lacks()   { if grep -qE "$3" <<<"$2"; then fail "$1 — [$2] matches /$3/"; else
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# The check names the central checkout's awk files; the copy under test reads this tree's.
+CENTRAL_AWK='/srv/engineering-standards/scripts/gate-image-tags.d/'
+UNDER_TEST="${WORK}/under-test/gate-image-tags.sh"
+mkdir -p "${WORK}/under-test"
+sed "s|${CENTRAL_AWK}|${SCRIPT_DIR}/gate-image-tags.d/|g" "${CHECK}" >"${UNDER_TEST}"
+
 # $1 project, $2 compose file, $3 image value, $4 'build' adds a build: sibling
 service() {
     mkdir -p "${WORK}/$1"
@@ -71,7 +77,7 @@ gate_script() { mkdir -p "${WORK}/$1/scripts"; printf '%s\n' "$3" >"${WORK}/$1/s
 
 append() { printf '%s\n' "$3" >>"${WORK}/$1/$2"; }
 
-run() { OUT="$(bash "${CHECK}" "${WORK}/$1" 2>&1)"; RC=$?; }
+run() { OUT="$(bash "${UNDER_TEST}" "${WORK}/$1" 2>&1)"; RC=$?; }
 
 # --- 1. one tag built by the gate and run in production -> FAIL ----------------
 service shared docker-compose.e2e.yml 'demo/app:latest' build
@@ -995,8 +1001,8 @@ equals 'case 64b: lacks reports the match' "$( (lacks x "${BIG}" 'needle') 2>&1 
 
 # A standards clone in the fixture: the check under test, with a deploy lib beside it.
 mkdir -p "${WORK}/es/scripts/lib/deploy" "${WORK}/esbare/scripts" "${WORK}/elsewhere"
-cp -- "${CHECK}" "${WORK}/es/scripts/gate-image-tags.sh"
-cp -- "${CHECK}" "${WORK}/esbare/scripts/gate-image-tags.sh"
+cp -- "${UNDER_TEST}" "${WORK}/es/scripts/gate-image-tags.sh"
+cp -- "${UNDER_TEST}" "${WORK}/esbare/scripts/gate-image-tags.sh"
 printf 'gate_ledger_arm() { :; }\n' >"${WORK}/es/scripts/lib/deploy/ledger.sh"
 printf 'export COMPOSE_FILE="docker-compose.yml:docker-compose.ci.yml"\n' >"${WORK}/es/scripts/lib/deploy/files.sh"
 printf 'export COMPOSE_FILE="docker-compose.yml"\n' | tee "${WORK}/es/scripts/lib/outside.sh" >"${WORK}/elsewhere/lib.sh"
@@ -1606,9 +1612,20 @@ run locale2e
 matches 'case 86d: the e2e file is the gate side' "${OUT}" 'gate: +docker-compose\.local-e2e\.yml:5$'
 equals  'case 86d: exit code' "${RC}" 1
 
+# --- 89. an awk program file is missing -> refused before anything is read ------
+mkdir -p "${WORK}/noawk"
+sed "s|${CENTRAL_AWK}|${WORK}/noawk/|g" "${CHECK}" >"${WORK}/noawk/gate-image-tags.sh"
+OUT="$(timeout 60 bash "${WORK}/noawk/gate-image-tags.sh" "${WORK}/eslib" 2>&1)"; RC=$?
+matches 'case 89: a missing awk program is refused, by name' "${OUT}" \
+    '^gate-image-tags: awk program .*/noawk/read-images\.awk is missing — nothing was examined, so this is refused, not passed \(C9\)$'
+lacks   'case 89: and no root was examined' "${OUT}" '^gate-image-tags: /'
+equals  'case 89: exit code' "${RC}" 2
+
 # --- 87/88. the repo's own check, by a relative path and by its exec bit -> case 65's verdict
 # Paths a root-exec guard resolves from this file's own dir, so it reads the check; a mutant runs from a copied scripts/.
-if [ "${CHECK}" = "${SCRIPT_DIR}/gate-image-tags.sh" ]; then
+# In place the check reads the central awk files, so these run only where they match this tree's.
+if [ "${CHECK}" = "${SCRIPT_DIR}/gate-image-tags.sh" ] &&
+    diff -rq -- "${SCRIPT_DIR}/gate-image-tags.d" "${CENTRAL_AWK}" >/dev/null 2>&1; then
     OUT="$(cd "${SCRIPT_DIR}" && timeout 60 bash gate-image-tags.sh "${WORK}/eslib" 2>&1)"; RC=$?
     matches 'case 87: from a relative path the deploy lib still resolves' "${OUT}" \
         'gate runs: +docker-compose\.yml \(scripts/e2e\.sh:5, default\) down builds nothing$'
@@ -1617,7 +1634,7 @@ if [ "${CHECK}" = "${SCRIPT_DIR}/gate-image-tags.sh" ]; then
     matches 'case 88: run by its exec bit and shebang, the check runs' "${OUT}" '^ok '
     equals  'case 88: exit code' "${RC}" 0
 else
-    printf 'skip case 87/88: GATE_IMAGE_TAGS_SH names another file; mutate a copied scripts/ dir instead\n'
+    printf 'skip case 87/88: GATE_IMAGE_TAGS_SH names another file, or %s differs from this tree; mutate a copied scripts/ dir instead\n' "${CENTRAL_AWK}"
 fi
 
 if [ "${fails}" -eq 0 ]; then
