@@ -77,7 +77,7 @@ gate_script() { mkdir -p "${WORK}/$1/scripts"; printf '%s\n' "$3" >"${WORK}/$1/s
 
 append() { printf '%s\n' "$3" >>"${WORK}/$1/$2"; }
 
-run() { OUT="$(bash "${UNDER_TEST}" "${WORK}/$1" 2>&1)"; RC=$?; }
+run() { OUT="$(bash -- "${UNDER_TEST}" "${WORK}/$1" 2>&1)"; RC=$?; }
 
 # --- 1. one tag built by the gate and run in production -> FAIL ----------------
 service shared docker-compose.e2e.yml 'demo/app:latest' build
@@ -1621,7 +1621,7 @@ for awkname in read-images read-gate-sets compose-name deploy-lib-reads-only \
         cp -p "${SCRIPT_DIR}/gate-image-tags.d/"*.awk "${dir}/"
         if [ "${broken}" = missing ]; then rm -f "${dir:?}/${awkname:?}.awk"; else : >"${dir}/${awkname}.awk"; fi
         sed "s|${CENTRAL_AWK}|${dir}/|g" "${CHECK}" >"${dir}/gate-image-tags.sh"
-        OUT="$(timeout 60 bash "${dir}/gate-image-tags.sh" "${WORK}/eslib" 2>&1)"; RC=$?
+        OUT="$(timeout 60 bash -- "${dir}/gate-image-tags.sh" "${WORK}/eslib" 2>&1)"; RC=$?
         matches "case 89 ${broken} ${awkname}: the awk program is refused, by name" "${OUT}" \
             "^gate-image-tags: awk program .*/awk-${broken}-${awkname}/${awkname}\\.awk is missing or empty — nothing was examined, so this is refused, not passed \\(C9\\)\$"
         lacks   "case 89 ${broken} ${awkname}: and no root was examined" "${OUT}" '^gate-image-tags: /'
