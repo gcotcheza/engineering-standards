@@ -4,6 +4,7 @@
 #
 #   scripts/lib/deploy/test.sh
 #   DEPLOY_LIB_DIR=/tmp/mutant scripts/lib/deploy/test.sh   the red proofs
+#   DEPLOY_LIB_TEST_TMP=/tmp scripts/lib/deploy/test.sh       work dir parent (default /srv/worker-scratch)
 #
 # It reads no checkout, runs no docker, no gh and no heavy-work. Fixture commits run the
 # real fleet hook (S1); the hook canary reads its log, so the suite runs as root.
@@ -47,7 +48,8 @@ matches() {
     if grep -qE "$3" <<<"$2"; then pass "$1"; else fail "$1 — [$2] does not match /$3/"; fi
 }
 
-WORK="$(mktemp -d -p /srv/worker-scratch deploy-lib-test.XXXXXXXX)" || { printf 'cannot make a work directory under /srv/worker-scratch\n' >&2; exit 1; }
+WORK_PARENT="${DEPLOY_LIB_TEST_TMP:-/srv/worker-scratch}"
+WORK="$(mktemp -d -p "${WORK_PARENT}" deploy-lib-test.XXXXXXXX)" || { printf 'cannot make a work directory under %s\n' "${WORK_PARENT}" >&2; exit 1; }
 trap 'rm -rf "${WORK}"' EXIT
 # The lane label the scratch lint accepts for a lane with no PR (card 537); FLEET_SCRATCH_OWNER is its seam.
 SCRATCH_LABEL="$(printf 'kind=lane\ncard=537\nowner=%s' "${FLEET_SCRATCH_OWNER:-pv}")"
