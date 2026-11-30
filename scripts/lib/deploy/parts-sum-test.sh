@@ -31,10 +31,8 @@ run_part() {
 }
 
 ALL="$(bash -- "${SUITE}" --list)" || { fail 'test.sh --list did not answer'; ALL=''; }
-# shellcheck disable=SC2086 # each part is its section names, one word each
-host_listed="$(printf '%s\n' ${HOST_PARTS[*]})"
-# shellcheck disable=SC2086
-container_listed="$(printf '%s\n' ${CONTAINER_PARTS[*]} buildhash | sort)"
+host_listed="$(printf '%s\n' "${HOST_PARTS[@]}" | tr ' ' '\n')"
+container_listed="$(printf '%s\n' "${CONTAINER_PARTS[@]}" buildhash | tr ' ' '\n' | sort)"
 if [ -n "${ALL}" ] && [ "${host_listed}" = "${ALL}" ]; then
     pass 'the host parts name every section once, in the suite order'
 else

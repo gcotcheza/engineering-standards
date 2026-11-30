@@ -14,6 +14,8 @@
 # /srv/worker-scratch (root 755, exec), never TMPDIR: the lib refuses a 1777 /tmp; the container's /tmp is 755.
 # It carries a kind=lane .fleet-scratch label, so the scratch lint knows whose it is (card 537).
 # shellcheck disable=SC2016
+# The section_* functions run only as "section_${s}", which shellcheck cannot follow (SC2317).
+# shellcheck disable=SC2317
 set -uo pipefail
 
 [ "$(id -u)" = 0 ] || { printf 'lib test.sh commits through the fleet hook: run it as root (advisor ruling 2026-10-03)\n' >&2; exit 1; }
@@ -283,15 +285,17 @@ fixture_template() {
 # Objects and refs end loose, as the host's commits leave them: cases delete objects and read ref files.
 from_bundle() {
     local ref sha pack
-    git init -q -b main "${ROOT}" \
-        && git_at fetch -q --update-head-ok "${DEPLOY_LIB_TEST_BUNDLES}/template-$1.bundle" '+refs/*:refs/*' \
-        || { fail "the $1 template could not be fetched from its bundle"; return; }
+    if ! { git init -q -b main "${ROOT}" \
+        && git_at fetch -q --update-head-ok "${DEPLOY_LIB_TEST_BUNDLES}/template-$1.bundle" '+refs/*:refs/*'; }; then
+        fail "the $1 template could not be fetched from its bundle"; return
+    fi
     # A bundle fetch always keeps its pack (no unpackLimit applies); moved out, unpack-objects writes every object loose.
     for pack in "${ROOT}"/.git/objects/pack/pack-*.pack; do
         [ -e "${pack}" ] || continue
-        mv -- "${pack}" "${WORK}/unpacking.pack" && rm -f -- "${pack%.pack}".* \
-            && git_at unpack-objects -q <"${WORK}/unpacking.pack" && rm -f -- "${WORK}/unpacking.pack" \
-            || { fail "the $1 template's objects could not be unpacked loose"; return; }
+        if ! { mv -- "${pack}" "${WORK}/unpacking.pack" && rm -f -- "${pack%.pack}".* \
+            && git_at unpack-objects -q <"${WORK}/unpacking.pack" && rm -f -- "${WORK}/unpacking.pack"; }; then
+            fail "the $1 template's objects could not be unpacked loose"; return
+        fi
     done
     while read -r ref sha; do
         mkdir -p "${ROOT}/.git/${ref%/*}" && printf '%s\n' "${sha}" >"${ROOT}/.git/${ref}"
@@ -3226,6 +3230,12 @@ OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" bash -- "${SCRIPT_DIR}/compose-test.sh" 2>&1)
 RC=$?
 contains 'compose-test.sh passes as root' "${OUT}" 'compose-test: all checks passed'
 equals 'compose-test.sh exits' "${RC}" 0
+SUDO_SKIPS="$(grep -cx 'skip env value: read as the app user (sudo) (the suite container has no sudo)' <<<"${OUT}")"
+if [ -n "${DEPLOY_LIB_TEST_BUNDLES:-}" ] && [ -e /.dockerenv ]; then
+    [ "${SUDO_SKIPS}" = 1 ] || fail "compose-test.sh in the suite container skipped its sudo case ${SUDO_SKIPS} times, not exactly once"
+elif [ "${SUDO_SKIPS}" != 0 ]; then
+    printf 'compose-test.sh skipped its real-sudo case on the host, which must always run it\n' >&2; exit 1
+fi
 
 }
 
