@@ -199,6 +199,8 @@ step_10() {
 
 step_11() {
     "${REPO_ROOT}/scripts/lib/deploy/test.sh" || fail_step 11
+    bash -- "${REPO_ROOT}/scripts/lib/deploy/container-test.sh" || fail_step 11
+    bash -- "${REPO_ROOT}/scripts/lib/deploy/parts-sum-test.sh" || fail_step 11
     # An app vendors the lib into a tree it owns; a case that sources it in place is refused there.
     APP_OWNED_LIB=$(mktemp -d -p /srv/worker-scratch deploy-lib-app-owned.XXXXXXXX) || fail_step 11
     chmod 755 -- "${APP_OWNED_LIB}" || fail_step 11

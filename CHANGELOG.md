@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-30 — the deploy lib test runs by named section and in a throwaway container (deploy-lib VERSION 2026-11-30.1; the standard is unchanged and VERSION is not bumped)
+**Card 1518.** `scripts/lib/deploy/test.sh` takes section names (`--list` prints them) and `--container`, which runs
+the named sections as root in a throwaway container instead of the host's root; with no argument it runs every
+section on the host as before. `container-test.sh` holds the container line to its hardening and `parts-sum-test.sh`
+proves the parts add up to the whole, at pv's gate only. Why: `docs/decisions/`, deploy-lib-suite-runs-in-a-container.
+
 ## 2026-11-30 — the deploy lib test takes its work dir parent as a parameter (deploy-lib VERSION 2026-11-30; the standard is unchanged and VERSION is not bumped)
 **Card 1518 option B.** `scripts/lib/deploy/test.sh` now makes its work dir under `DEPLOY_LIB_TEST_TMP`, default
 `/srv/worker-scratch`, so a gate can point it elsewhere. The lib's own files are unchanged; every header is

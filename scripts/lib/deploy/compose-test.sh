@@ -404,7 +404,10 @@ crun "${INIT}; deploy_compose up -d"
 contains 'plain: a regular HEAD still reaches git-as and up' "${ARGV}" "git-as demo -C ${CROOT} ${GITC} status"
 
 # B4: a value from the app's .env is read as the app user, never through root's eyes.
-if root_only_case 'env value: read as the app user (sudo)'; then
+# The deploy-lib suite container never has sudo; the host run still reads the value through it.
+if [ -n "${DEPLOY_LIB_TEST_BUNDLES:-}" ] && [ -e /.dockerenv ]; then
+    printf 'skip env value: read as the app user (sudo) (the suite container has no sudo)\n'
+elif root_only_case 'env value: read as the app user (sudo)'; then
     cfx env-value; chown -R nobody "${CF}/www"; chmod 711 "${WORK}" "${CF}"
     printf 'APP_URL=https://demo.invalid\n' >"${CROOT}/.env"; chown nobody "${CROOT}/.env"
     crun 'printf "VAL=%s\n" "$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL)"'

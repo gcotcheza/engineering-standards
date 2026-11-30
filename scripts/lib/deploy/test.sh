@@ -5,17 +5,47 @@
 #   scripts/lib/deploy/test.sh
 #   DEPLOY_LIB_DIR=/tmp/mutant scripts/lib/deploy/test.sh   the red proofs
 #   DEPLOY_LIB_TEST_TMP=/srv/worker-scratch/<lane> scripts/lib/deploy/test.sh   absolute work dir parent
+#   scripts/lib/deploy/test.sh resolve gated   named sections only (--list names them all)
+#   scripts/lib/deploy/test.sh --container [section...]   in a throwaway container; templates bundled here
 #
 # It reads no checkout, runs no docker, no gh and no heavy-work. Fixture commits run the
 # real fleet hook (S1); the hook canary reads its log, so the suite runs as root.
 # FAKE_CALLS strings stay single-quoted on purpose: the driver eval's them. WORK defaults to
-# /srv/worker-scratch (root 755, exec), never TMPDIR: summary.sh refuses /tmp and /run is noexec.
+# /srv/worker-scratch (root 755, exec), never TMPDIR: the lib refuses a 1777 /tmp; the container's /tmp is 755.
 # It carries a kind=lane .fleet-scratch label, so the scratch lint knows whose it is (card 537).
 # shellcheck disable=SC2016
 set -uo pipefail
 
 [ "$(id -u)" = 0 ] || { printf 'lib test.sh commits through the fleet hook: run it as root (advisor ruling 2026-10-03)\n' >&2; exit 1; }
 [ -z "${LIB_TEST_ROOT_PROBE:-}" ] || { printf 'PAST THE ROOT CHECK\n'; exit 3; }
+
+# The selector's static list: container-test.sh checks it names every section_* function exactly once.
+SECTIONS=(selfscan hook label vendoring repo selflocate resolve gated tree github scope ledger armed heavywork
+    preflight summary dirty record plantedgit timeouts buildhash cleanup cleanup2 compose ownership configcache basevet literal)
+known_section() { local k; for k in "${SECTIONS[@]}"; do [ "${k}" = "$1" ] && return 0; done; return 1; }
+MODE=host
+case "${1:-}" in
+    --list) printf '%s\n' "${SECTIONS[@]}"; exit 0 ;;
+    --container) MODE=container; shift ;;
+esac
+RUN_SECTIONS=("${SECTIONS[@]}")
+[ "$#" -eq 0 ] || RUN_SECTIONS=("$@")
+# deploy_build_hash reads through sudo, and the suite container never has the sudo hop.
+if [ "${MODE}" = container ] && [ "$#" -eq 0 ]; then
+    RUN_SECTIONS=()
+    for s in "${SECTIONS[@]}"; do [ "${s}" = buildhash ] || RUN_SECTIONS+=("${s}"); done
+    printf 'NOTE: --container runs every section but buildhash, which needs sudo: run it in host mode\n' >&2
+fi
+for s in "${RUN_SECTIONS[@]}"; do
+    [ -n "${s}" ] || { printf 'an empty section name selects nothing; the sections: %s\n' "${SECTIONS[*]}" >&2; exit 2; }
+    known_section "${s}" || { printf 'no section [%s]; the sections: %s\n' "${s}" "${SECTIONS[*]}" >&2; exit 2; }
+    [ -z "${DEPLOY_LIB_TEST_BUNDLES:-}" ] || [ "${s}" != hook ] \
+        || { printf 'the hook section runs on the host, never in the suite container\n' >&2; exit 2; }
+    [ "${MODE}" = host ] && [ -z "${DEPLOY_LIB_TEST_BUNDLES:-}" ] || [ "${s}" != buildhash ] \
+        || { printf 'the buildhash section reads through sudo, which the suite container never has: run it in host mode\n' >&2; exit 2; }
+done
+[ "${MODE}" = host ] || [ -z "${DEPLOY_LIB_DIR:-}" ] \
+    || { printf 'DEPLOY_LIB_DIR red proofs run on the host: the container mounts this directory only\n' >&2; exit 2; }
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 LIB_DIR="${DEPLOY_LIB_DIR:-${SCRIPT_DIR}}"
@@ -48,9 +78,16 @@ matches() {
     if grep -qE "$3" <<<"$2"; then pass "$1"; else fail "$1 — [$2] does not match /$3/"; fi
 }
 
-WORK_PARENT="${DEPLOY_LIB_TEST_TMP:-/srv/worker-scratch}"
-case "${WORK_PARENT}" in /*) ;; *) printf 'DEPLOY_LIB_TEST_TMP must be an absolute path: %s\n' "${WORK_PARENT}" >&2; exit 1 ;; esac
-WORK="$(mktemp -d -p "${WORK_PARENT}" deploy-lib-test.XXXXXXXX)" || { printf 'cannot make a work directory under %s\n' "${WORK_PARENT}" >&2; exit 1; }
+if [ -n "${DEPLOY_LIB_TEST_BUNDLES:-}" ]; then
+    [ -e /.dockerenv ] || { printf 'DEPLOY_LIB_TEST_BUNDLES is set by the suite container only\n' >&2; exit 1; }
+    WORK=/tmp/deploy-lib-test
+    mkdir -m 700 "${WORK}" || { printf '%s is already there; the suite container makes it fresh\n' "${WORK}" >&2; exit 1; }
+    dpkg-query -W -f 'suite image: ${Package} ${Version}\n' git gawk jq procps util-linux
+else
+    WORK_PARENT="${DEPLOY_LIB_TEST_TMP:-/srv/worker-scratch}"
+    case "${WORK_PARENT}" in /*) ;; *) printf 'DEPLOY_LIB_TEST_TMP must be an absolute path: %s\n' "${WORK_PARENT}" >&2; exit 1 ;; esac
+    WORK="$(mktemp -d -p "${WORK_PARENT}" deploy-lib-test.XXXXXXXX)" || { printf 'cannot make a work directory under %s\n' "${WORK_PARENT}" >&2; exit 1; }
+fi
 trap 'rm -rf "${WORK:?}"' EXIT
 # The lane label the scratch lint accepts for a lane with no PR (card 537); FLEET_SCRATCH_OWNER is its seam.
 SCRATCH_LABEL="$(printf 'kind=lane\ncard=537\nowner=%s' "${FLEET_SCRATCH_OWNER:-pv}")"
@@ -77,6 +114,7 @@ scan_bypasses() {
     case $? in 0|1) ;; *) return 2 ;; esac
     BYPASSES+=$'\n'"${any_case}"
 }
+section_selfscan() {
 scan_bypasses "${BASH_SOURCE[0]}" "${HOOK_BYPASS}" "${HOOK_BYPASS_ANY_CASE}" \
     || fail "the hook-bypass scan could not read ${BASH_SOURCE[0]} or run its grep"
 absent 'no fixture skips the fleet hook (S1)' "${BYPASSES}" ':'
@@ -96,6 +134,7 @@ absent 'a clean backslash-ended last line passes the bypass scan' "${BYPASSES}" 
 # writer (card 745). The helper runs in a subshell; only its verdict word is counted.
 BIG="needle$(printf '\nfiller%.0s' {1..200000})"
 equals 'matches sees a match on line 1 of a big output' "$( (matches x "${BIG}" 'needle') 2>/dev/null | grep -c '^ok ')" 1
+}
 
 write_driver() {
     mkdir -p "${CASE}/lib"
@@ -204,6 +243,7 @@ SH
 fixture_template() {
     local ROOT="${WORK}/.template-$1"
     [ -d "${ROOT}" ] && return 0
+    [ -z "${DEPLOY_LIB_TEST_BUNDLES:-}" ] || { from_bundle "$1"; return; }
     mkdir -p "${ROOT}/app"
     git init -q -b main "${ROOT}"
     printf 'base\n' >"${ROOT}/app/base.txt"
@@ -232,8 +272,42 @@ fixture_template() {
     git_at add app/side.txt
     git_at commit -q -m side
     git_at update-ref refs/fixture/side HEAD
+    git_at checkout -q -b later main
+    git_at commit -q --allow-empty -m later
+    git_at update-ref refs/fixture/later HEAD
     git_at checkout -q main
-    git_at branch -q -D side
+    git_at branch -q -D side later
+}
+
+# The suite container commits nothing: it fetches the templates root made on the host, through the hook.
+# Objects and refs end loose, as the host's commits leave them: cases delete objects and read ref files.
+from_bundle() {
+    local ref sha pack
+    git init -q -b main "${ROOT}" \
+        && git_at fetch -q --update-head-ok "${DEPLOY_LIB_TEST_BUNDLES}/template-$1.bundle" '+refs/*:refs/*' \
+        || { fail "the $1 template could not be fetched from its bundle"; return; }
+    # A bundle fetch always keeps its pack (no unpackLimit applies); moved out, unpack-objects writes every object loose.
+    for pack in "${ROOT}"/.git/objects/pack/pack-*.pack; do
+        [ -e "${pack}" ] || continue
+        mv -- "${pack}" "${WORK}/unpacking.pack" && rm -f -- "${pack%.pack}".* \
+            && git_at unpack-objects -q <"${WORK}/unpacking.pack" && rm -f -- "${WORK}/unpacking.pack" \
+            || { fail "the $1 template's objects could not be unpacked loose"; return; }
+    done
+    while read -r ref sha; do
+        mkdir -p "${ROOT}/.git/${ref%/*}" && printf '%s\n' "${sha}" >"${ROOT}/.git/${ref}"
+    done < <(git_at for-each-ref --format='%(refname) %(objectname)')
+    rm -f "${ROOT}/.git/packed-refs"
+    git_at reset -q --hard main || fail "the $1 template could not be checked out"
+}
+bundle_templates() {
+    local k
+    fixture_template plain
+    fixture_template trees-differ
+    scope_template
+    mkdir -p "${WORK}/bundles" || return 1
+    for k in plain trees-differ scope; do
+        git -C "${WORK}/.template-${k}" bundle create -q "${WORK}/bundles/template-${k}.bundle" --all || return 1
+    done
 }
 
 fixture() {
@@ -252,7 +326,9 @@ fixture() {
     HEAD_SHA="$(git_at rev-parse pr)"
     MERGE_SHA="$(git_at rev-parse main)"
     FIXTURE_SIDE_SHA="$(git_at rev-parse refs/fixture/side)"
+    FIXTURE_LATER_SHA="$(git_at rev-parse refs/fixture/later)"
     git_at update-ref -d refs/fixture/side
+    git_at update-ref -d refs/fixture/later
 
     git clone -q --bare "${ROOT}" "${CASE}/origin.git"
     git_at remote add origin "${CASE}/origin.git"
@@ -306,7 +382,7 @@ run_lib() {
         FAKE_PR="${PR_NUMBER}" \
         FAKE_BY_HAND="${BY_HAND:-0}" \
         FAKE_BEFORE="${LIVE_SHORT}" \
-        FAKE_CALLS="$1" \
+        FAKE_CALLS="${DEPLOY_LIB_TEST_BUNDLES:+CLEANUP_SCRATCH_ROOT=/tmp; }$1" \
         EXTRA_DONE="${EXTRA:-}" \
         DEPLOY_ROOT="${ROOT}" \
         DEPLOY_RECORD_ROOT="${CASE}/records" \
@@ -394,6 +470,7 @@ grew() {
         *) if [ "$3" -gt "$2" ]; then pass "$1 ($2 -> $3)"; else fail "$1 — stayed at $2 -> $3"; fi ;;
     esac
 }
+section_hook() {
 SUITE_CLEAN_BEFORE="$(clean_lines)"
 
 # App users are capped at 30 hook calls a minute and this suite makes about 250.
@@ -431,21 +508,30 @@ case "${OUT}" in
     *) pass 'and the hook never prints the token it caught' ;;
 esac
 
+}
+
 # --- 0b. the work directory carries its lane label (card 537) -------------------
+section_label() {
 equals 'the work directory carries its lane label' "$(cat "${WORK}/.fleet-scratch" 2>&1)" \
     $'kind=lane\ncard=537\nowner='"${FLEET_SCRATCH_OWNER:-pv}"
 
+}
+
 # --- 1. the vendoring header on every lib file --------------------------------
+EMPTY_SET="$(printf '' | sha256sum | cut -d' ' -f1)"
+section_vendoring() {
 VERSION_DECLARED="$(head -1 "${LIB_DIR}/VERSION")"
 matches 'VERSION is a date, with an optional same-day serial' "${VERSION_DECLARED}" '^[0-9]{4}-[0-9]{2}-[0-9]{2}(\.[0-9]+)?$'
-EMPTY_SET="$(printf '' | sha256sum | cut -d' ' -f1)"
 for f in summary resolve ledger preflight cleanup compose literal ownership base config-cache; do
     line1="$(head -1 "${LIB_DIR}/${f}.sh")"
     body="$(tail -n +2 "${LIB_DIR}/${f}.sh" | sha256sum | cut -d' ' -f1)"
     equals "${f}.sh header" "${line1}" "# fleet-deploy-lib ${VERSION_DECLARED} sha256:${body}"
 done
 
+}
+
 # --- 1b. -R: the fake rejects a missing repo; REPO comes from FLEET_DEPLOY_REPO alone, never
+section_repo() {
 #            from origin; FLEET_DEPLOY_MERGE_SHA must be gh's merge commit (backlog 317) ---
 fixture fake-gh-strict
 run_lib 'out=$("$GH" pr view 73 --json state 2>&1); rc=$?; printf "RC=%s MSG=%s\n" "$rc" "$out" >&3'
@@ -487,7 +573,10 @@ contains 'FLEET_DEPLOY_MERGE_SHA other than gh'"'"'s merge commit is refused' "$
     "REFUSED: gh names merge commit ${MERGE_SHA} for PR #73, not ${HEAD_SHA}, the one fleet-deploy exported scripts/ at."
 absent 'and nothing resolves' "${OUT}" 'RESOLVED #73'
 
+}
+
 # --- 1c. the self-location guard: root runs no copy anyone else can write (backlog 317) ---
+section_selflocate() {
 # relib <dir>: a copy of the libs and the driver in <dir>, made by root.
 relib() { mkdir -p "$1"; cp -p "${CASE}/lib/"*.sh "$1/"; }
 
@@ -559,7 +648,10 @@ cd -- "${WORK}" || exit 1
 contains 'a root copy run by a relative path under a CDPATH decoy passes the check at source time' "${OUT}" 'LIBS SOURCED'
 absent 'and no check walks into the decoy' "${OUT}" "${CASE}/decoy"
 
+}
+
 # --- 2. resolve ----------------------------------------------------------------
+section_resolve() {
 fixture resolved
 run_lib 'resolve'
 contains 'a merged PR whose merge is the tip resolves' "${OUT}" \
@@ -614,10 +706,7 @@ contains 'a diff that exits neither 0 nor 1 is refused, never read as a differen
 absent 'and no commit is gated on the strength of it' "${OUT}" 'RESOLVED #73'
 
 fixture main-moved
-git_at checkout -q -b later "${MERGE_SHA}"
-git_at commit -q --allow-empty -m later
-git_at push -q origin later:main
-git_at checkout -q main
+git_at push -q origin "${FIXTURE_LATER_SHA}:refs/heads/main"
 run_lib 'resolve'
 contains 'a merge behind the tip is refused' "${OUT}" 'REFUSED: main moved since the merge: re-gate.'
 
@@ -628,7 +717,10 @@ contains 'a merge tree that is not the head tree names the merge as the commit t
 absent 'and it is no longer refused for having a tree of its own' "${OUT}" \
     'merge tree differs from the gated head'
 
+}
+
 # --- 3. gated -------------------------------------------------------------------
+section_gated() {
 fixture gated-ledger
 run_lib 'resolve; gated; printf "GATED_IS %s\n" "$GATED" >&3'
 contains 'a head green twice in the ledger is gated' "${OUT}" \
@@ -806,6 +898,8 @@ contains 'the killed run is recorded as a failure' "${OUT}" \
 contains 'and the head it was green on before is no longer gated' "${OUT}" \
     "$(no_green e2e "${LIVE_SHA}" 'ci green, e2e red, e2e github: off (no config)')"
 
+}
+
 # --- 3-tree. card 329: a row on another commit counts when its recorded tree is the gated commit's ---
 # In the plain fixture the merge has the head's tree, so a row filed under the merge is a row on
 # identical code; ONE and TWO are shas no checkout holds, read only through their rows.
@@ -821,6 +915,7 @@ tree_shim() {
         "$1" "${CASE}/status-calls" "${CASE}/status-calls" "$1" "$1" >"${CASE}/shim/git"
     chmod 0755 "${CASE}/shim/git"
 }
+section_tree() {
 
 tree_fixture tree-match
 tree_rows "${MERGE_SHA}" ci 0 "${HEAD_TREE}" "${MERGE_SHA}" e2e 0 "${HEAD_TREE}"
@@ -917,6 +1012,8 @@ tree_gated
 contains '--gated-by-hand is unchanged and its verdict names the tree match it saw' "${OUT}" \
     "GATED_IS by hand over [NOT GREEN head ${HEAD_SHA:0:7}: ci green by identical tree from ${MERGE_SHA:0:7}, e2e absent, e2e github: off (no config)]"
 
+}
+
 # --- 3a. GitHub e2e: root's config and token, and a fake gh serving saved check-run and run JSON ---
 # The shapes are ghie-writes run 37240193529's (read-only gh api, 2026-10-05), trimmed to what is read.
 GHE_REPO=gcotcheza/fixture
@@ -963,6 +1060,7 @@ ghe_refused() { # test name, the e2e github item gated must print
 }
 ghe_none() { ghe_refused "$1" "e2e github: none for ${HEAD_SHA:0:7}"; }
 ghe_api_calls() { grep -c '^api ' "${ARGVFILE}" 2>/dev/null; }
+section_github() {
 
 fixture ghe-green
 ghe_fixture "${HEAD_SHA}"
@@ -1277,12 +1375,15 @@ printf '{"total_count":2,"workflow_runs":[%s,%s]}\n' \
 ghe_gated
 ghe_refused 'a check suite answered by two workflow runs is unreadable' 'e2e github: unreadable'
 
+}
+
 # --- 3b. test scope: docs-only owes no row, non-UI owes ci, anything else ci and e2e ------
 # One template: bare (no declaration), live (declaration), and one branch per class off it.
 NL=$'\n'
 scope_template() {
     local ROOT="${WORK}/.template-scope"
     [ -d "${ROOT}" ] && return 0
+    [ -z "${DEPLOY_LIB_TEST_BUNDLES:-}" ] || { from_bundle scope; return; }
     mkdir -p "${ROOT}/app"
     git init -q -b main "${ROOT}"
     scope_commit() {
@@ -1349,6 +1450,7 @@ scope_fixture() {
 }
 scope_rows() { : >"${LEDGER}"; for k in "$@"; do printf '%s %s 2026-10-04T10:00:00Z 0 -\n' "${SCOPE_SHA}" "${k}" >>"${LEDGER}"; done; }
 scope_gated() { run_lib "GATE_SHA=${SCOPE_SHA}; GATE_WHAT=head; "'gated; printf "GATED_IS %s\n" "$GATED" >&3'; }
+section_scope() {
 RULE='per test-scope 2026-10-04'
 
 scope_fixture scope-docs live docs
@@ -1585,7 +1687,10 @@ scope_classify 'non-ui scripts/' $'scripts/a.sh\nscriptsx/b.sh\nc.sh\nd.sh'
 contains 'a directory entry matches only under it, and the count of the rest is named' "${OUT}" \
     'SCOPE=ui WHY=UI path: scriptsx/b.sh and 2 more'
 
+}
+
 # --- 4. the ledger writer --------------------------------------------------------
+section_ledger() {
 fixture ledger-writer
 WRITTEN="${CASE}/written"
 run_lib "$(armed "GATE_SUITE_PASSED=1 GATE_LEDGER=${WRITTEN} gate_ledger_record ci 0 /tmp/ci.log >&3")"
@@ -1683,7 +1788,10 @@ matches 'a tree git cannot read is written as -' "$(tail -1 "${WRITTEN}" 2>/dev/
     "^${LIVE_SHA} ci [0-9-]+T[0-9:]+Z 0 - -$"
 contains 'and a set -e caller still reaches its teardown' "${OUT}" 'TEARDOWN RAN'
 
+}
+
 # --- 4b. the armed sha: a row names the commit the run began on, or there is no row ---
+section_armed() {
 # A commit landing between gate_ledger_arm and the EXIT trap. The row would otherwise
 # clear a tree no step ever read.
 fixture ledger-head-moved
@@ -1722,7 +1830,10 @@ contains 'and the row is refused rather than guessed' "${OUT}" \
     "gate-ledger: HEAD is ${LIVE_SHA} but the run began at an unreadable HEAD, so the ci run (rc=0) is NOT recorded"
 equals 'and nothing is written' "$(rows "${WRITTEN}")" '0'
 
+}
+
 # --- 4c. heavy-work gave up: a run that never started is not a verdict ---------------
+section_heavywork() {
 # 2026-10-02: a suite that waited out its hour for a slot reached the ledger as rc 1, so
 # the ledger called that commit red and a green re-run was needed to undo a run that
 # never happened.
@@ -1743,7 +1854,10 @@ run_lib "$(armed "GATE_LEDGER=${LEDGER} gate_ledger_record ci 75 - >&3 2>&3; HEA
 contains 'the ci a give-up never ran reads absent, never red' "${OUT}" \
     "$(no_green ci "${LIVE_SHA}" 'ci absent, e2e green')"
 
+}
+
 # --- 5. pre-flight ----------------------------------------------------------------
+section_preflight() {
 fixture preflight-clean
 # A busy slot, because the line quotes whatever the serializer answers — pinning the
 # word 'free' here would tie the test to the stub's mood rather than to pre-flight.
@@ -1810,7 +1924,15 @@ for fn in refuse_if_dirty deploy_refuse_if_tracked_dirty; do
     contains "and with the real git the same clean checkout passes ${fn}" "${OUT}" 'PAST THE CHECK'
 done
 
+}
+
 # --- 6. the summary ----------------------------------------------------------------
+# A deploy's fast-forward, as the deploy's own uid would make it; finish then reads it back as files.
+LAND='MERGE_SHA=$($GIT rev-parse origin/main); $GIT reset -q --hard "$MERGE_SHA"; '
+RECORD_ROWS='$1 == "DONE" || $1 == "ROLLBACK" || $1 == "SEED" { r = $0 } END { printf "%s", r }'
+RECORD_VERDICT='{ v = $2 ~ /^[0-9a-f]{40}$/ && $2 == sha ? 0 : 4; for (i = 3; i <= NF; i++) if (v == 0 && $i == "RED") v = 5 } END { print v + 0 }'
+tripwire_verdict() { awk "${RECORD_ROWS}" "$1" | awk -v sha="$2" "${RECORD_VERDICT}"; }
+section_summary() {
 fixture summary
 run_lib 'say "A SUMMARY LINE"; detail "a detail line"; printf "LOG %s\n" "$LOG" >&3'
 contains 'say reaches stdout' "${OUT}" 'A SUMMARY LINE'
@@ -1831,11 +1953,6 @@ run_lib 'detail "step 3 composer"; detail "compose: composer failed"; fail_tail 
 contains 'a failed phase says which rc' "${OUT}" 'STEPS 2-8 FAILED rc=1 — the last 20 lines of '
 contains 'and prints the tail of its log' "${OUT}" 'compose: composer failed'
 
-# A deploy's fast-forward, as the deploy's own uid would make it; finish then reads it back as files.
-LAND='MERGE_SHA=$($GIT rev-parse origin/main); $GIT reset -q --hard "$MERGE_SHA"; '
-RECORD_ROWS='$1 == "DONE" || $1 == "ROLLBACK" || $1 == "SEED" { r = $0 } END { printf "%s", r }'
-RECORD_VERDICT='{ v = $2 ~ /^[0-9a-f]{40}$/ && $2 == sha ? 0 : 4; for (i = 3; i <= NF; i++) if (v == 0 && $i == "RED") v = 5 } END { print v + 0 }'
-tripwire_verdict() { awk "${RECORD_ROWS}" "$1" | awk -v sha="$2" "${RECORD_VERDICT}"; }
 
 fixture finish
 run_lib "${LAND}"'GATED=ledger; finish "$MERGE_SHA"; printf "NOT REACHED\n" >&3'
@@ -1852,7 +1969,10 @@ run_lib "${LAND}"'GATED="by hand"; finish "$MERGE_SHA"'
 contains 'a project adds its own facts to DONE' "${OUT}" \
     "DONE #73 live ${MERGE_SHA} was ${LIVE_SHORT} gated by hand root-owned 0 drift none log "
 
+}
+
 # --- 6a. deploy_refuse_if_tracked_dirty (card 363): tracked files only, and a failing git refuses ---
+section_dirty() {
 fixture tracked-clean
 printf 'the app'\''s own\n' >"${ROOT}/untracked.txt"
 run_lib "${LAND}"'deploy_refuse_if_tracked_dirty; printf "PAST THE TRACKED CHECK\n" >&3'
@@ -1871,6 +1991,8 @@ contains 'tracked: a git status that fails is refused, never read as clean' "${O
     "REFUSED: git status exited 1 in ${ROOT}, so the tracked files are not known to be the merge and nothing runs over them."
 absent 'tracked: and nothing after it runs (git failed)' "${OUT}" 'PAST THE TRACKED CHECK'
 
+}
+
 # --- 6b. root's record ------------------------------------------------------------
 # Each case's record is ${CASE}/records/root.record; the live tripwire's own awk reads it.
 RECORD_UTC='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
@@ -1879,6 +2001,10 @@ unrecorded() {
     absent "$1: and no DONE line" "${OUT}" 'DONE #73'
     equals "$1: and no record row" "$(rows "${CASE}/records/root.record")" '0'
 }
+unsafe() { printf "REFUSED: root's record %s/records/root.record is not a 600 file in a 700 directory" "${CASE}"; }
+# Landed on the test's side, so the case can rearrange .git before the deploy reads it.
+landed_at() { git_at reset -q --hard "${MERGE_SHA}"; }
+section_record() {
 
 fixture record-done
 run_lib "${LAND}"'GATED=ledger; finish "$MERGE_SHA"'
@@ -1930,7 +2056,6 @@ contains 'with no ROOT nothing names the record' "${OUT}" 'REFUSED: ROOT is unse
 equals 'no ROOT: the exit' "RC=${RC}" 'RC=1'
 equals 'no ROOT: and nothing is created' "$(find "${CASE}/records" 2>/dev/null | wc -l)" '0'
 
-unsafe() { printf "REFUSED: root's record %s/records/root.record is not a 600 file in a 700 directory" "${CASE}"; }
 fixture record-dir-755
 mkdir -m 755 "${CASE}/records"
 run_lib "${LAND}"'GATED=ledger; finish "$MERGE_SHA"'
@@ -1973,8 +2098,6 @@ contains 'a HEAD read that never answers is refused as a timeout, not as no main
     "REFUSED: git did not answer in 2s reading ${ROOT}/.git/HEAD: root's record ${CASE}/records/root.record is not written."
 unrecorded 'HEAD read timed out'
 
-# Landed on the test's side, so the case can rearrange .git before the deploy reads it.
-landed_at() { git_at reset -q --hard "${MERGE_SHA}"; }
 
 fixture record-packed
 landed_at
@@ -2028,9 +2151,12 @@ run_lib "MERGE_SHA=${MERGE_SHA}; GATED=ledger; finish \"\$MERGE_SHA\""
 contains 'a .git linked to a repository only root can read is refused' "${OUT}" "REFUSED: ${ROOT}/.git/HEAD reads no main sha, not ${MERGE_SHA}"
 unrecorded '.git symlink'
 
+}
+
 # --- 6c. a planted .git (deploy-lib 2026-10-11.1): a FIFO blocks git forever, so it is refused unread ---
 plain_refusal() { printf '%s/.git is not a plain git directory (a link, a FIFO or a non-file where git reads), so git is not run in it' "${ROOT}"; }
 fifo_at() { rm -rf "${ROOT}/.git/$1"; mkdir -p "$(dirname "${ROOT}/.git/$1")"; mkfifo "${ROOT}/.git/$1"; }
+section_plantedgit() {
 
 fixture record-head-fifo
 landed_at
@@ -2089,7 +2215,10 @@ summary_plain_sentence=$(sed -n "s/^deploy_git_plain_refusal() { printf '%s\(\/\
 equals 'compose.sh refuses a planted .git in summary.sh'\''s sentence, word for word' "${compose_plain_sentence}" "${summary_plain_sentence}"
 contains 'and that sentence was read, not two empty reads' "${compose_plain_sentence}" '/.git is not a plain git directory'
 
+}
+
 # --- card 441: every git call the lib makes at deploy time runs under a timeout, its output through a file ---
+section_timeouts() {
 equals 'compose.sh carries summary.sh'\''s deploy_git_bounded unchanged (it cannot source it)' \
     "$(sed -n '/^deploy_compose_git_bounded() {$/,/^}$/p' "${LIB_DIR}/compose.sh" | tail -n +2)" \
     "$(sed -n '/^deploy_git_bounded() {$/,/^}$/p' "${LIB_DIR}/summary.sh" | tail -n +2)"
@@ -2252,7 +2381,12 @@ contains 'a rollback whose source is RED is refused' "${OUT}" 'REFUSED: RED is n
 equals 'and each refusal returns 1' "$(printf '%s\n' "${OUT}" | grep -c '^rc=1$')" '3'
 equals 'refused rollbacks: no record row' "$(rows "${CASE}/records/root.record")" '0'
 
+}
+
 # --- 6c. the build hash: read as the app user, and never through a link (card 363) -----
+section_buildhash() {
+# The app user's reads cross WORK: run alone, it opens WORK as app_owned does in the record section.
+chmod 711 "${WORK}"
 fixture build-hash
 BUILD="${CASE}/build"
 mkdir -p "${BUILD}/assets"
@@ -2296,6 +2430,8 @@ run_lib 'h=$(deploy_build_hash ""); printf "RC=%s HASH=%s\n" "$?" "$h" >&3'
 matches 'build hash: an empty directory refuses, never hashing the working directory' "${OUT}" '^RC=1 HASH=$'
 contains 'build hash: and names it' "$(cat "${LOGFILE}")" "REFUSED: deploy_build_hash: '' is not an absolute directory"
 
+}
+
 # --- 7. the after-deploy cleanup ----------------------------------------------------
 on_disk() { if [ -d "$1" ]; then printf 'there'; else printf 'gone'; fi; }
 
@@ -2323,6 +2459,7 @@ cleanup_fixture() {
 CLEAN_CALL="${LAND}"'REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; finish "$MERGE_SHA"'
 FAKE_SET="$(printf 'a-lane\n' | sha256sum | cut -d' ' -f1)"
 
+section_cleanup() {
 cleanup_fixture cleanup-clean
 DOCKER_IDS='c1'
 DOCKER_MOUNTS="${CASE}/somewhere-else"
@@ -2539,6 +2676,8 @@ contains 'a docker that cannot be asked keeps the worktree' "${OUT}" \
     'worktrees removed 0 kept 1 (mounts)'
 equals 'and it is still on disk' "$(on_disk "${WT}")" 'there'
 
+}
+
 # git's record names the worktree through a linked parent, ${CASE}/via -> ${CASE} (card 677).
 via_parent() {
     ln -s "${CASE}" "${CASE}/via"
@@ -2546,6 +2685,7 @@ via_parent() {
 }
 # Every name, type and file content under a folder, as one hash: any change to it changes the hash.
 tree_print() { (cd -- "$1" && find . -printf '%y %p\n' | LC_ALL=C sort && find . -type f -exec sha256sum {} + | LC_ALL=C sort) 2>&1 | sha256sum; }
+section_cleanup2() {
 
 # The worktree itself moved and linked back, unused: worktree remove would empty the target, then fail.
 cleanup_fixture cleanup-linked-unused
@@ -3078,31 +3218,48 @@ contains 'an unreadable pull request removes nothing' "${OUT}" \
     'CLEANUP #73 did not run: gh could not read the pull request (rc=1); nothing is removed.'
 equals 'and the worktree is still on disk' "$(on_disk "${WT}")" 'there'
 
+}
+
 # --- 8. root's compose (backlog 320): its own suite, which the red proofs also run as nobody ---
+section_compose() {
 OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" bash -- "${SCRIPT_DIR}/compose-test.sh" 2>&1)"
 RC=$?
 contains 'compose-test.sh passes as root' "${OUT}" 'compose-test: all checks passed'
 equals 'compose-test.sh exits' "${RC}" 0
 
+}
+
 # --- 8b. root's ownership repair (card 363): its own suite, which the red proofs also run as nobody ---
+section_ownership() {
 OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/ownership-test.sh" 2>&1)"
 RC=$?
 contains 'ownership-test.sh passes as root' "${OUT}" 'ownership-test: all checks passed'
 equals 'ownership-test.sh exits' "${RC}" 0
 
+}
+
 # --- 8b2. the cached Laravel config made owner-only (card 1031): its own suite ---
+section_configcache() {
+# The app user's steps cross WORK: run alone, it opens WORK as app_owned does in the record section.
+chmod 711 "${WORK}"
 OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/config-cache-test.sh" 2>&1)"
 RC=$?
 contains 'config-cache-test.sh passes as root' "${OUT}" 'config-cache-test: all checks passed'
 equals 'config-cache-test.sh exits' "${RC}" 0
 
+}
+
 # --- 8c. a gate's --base vetting (card 863): its own suite, over fixture repos in WORK ---
+section_basevet() {
 OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/base-test.sh" 2>&1)"
 RC=$?
 contains 'base-test.sh passes' "${OUT}" 'base-test: all checks passed'
 equals 'base-test.sh exits' "${RC}" 0
 
+}
+
 # --- 9. a gate's literal: written once at column 0, read only as ${NAME} after (card 318) ----
+section_literal() {
 LIT_VALUE=/srv/engineering-standards/scripts/lib/deploy/test.sh
 LIT_READ='out="$(bash "${GATE_LIB_SUITE}" 2>&1)"'
 literal_check() {
@@ -3154,7 +3311,41 @@ printf 'GATE.LIB=x\n' >"${WORK}/literal-gate.sh"
 OUT="$(bash -c '. "$1"; gate_literal_once "$2" GATE.LIB x' _ "${LIB_DIR}/literal.sh" "${WORK}/literal-gate.sh" 2>&1)"
 equals 'a name that is not a variable name fails the guard' "$?:${OUT}" '1:LITERAL refused: [GATE.LIB] is not a variable name'
 
-grew 'the fixture commits added caller=root result=clean lines' \
+}
+
+needs_templates() {
+    local s
+    for s in "$@"; do
+        case "${s}" in label|vendoring|compose|ownership|configcache|basevet|literal) ;; *) return 0 ;; esac
+    done
+    return 1
+}
+# Root's suite in a throwaway container, never the host's root. decision: deploy-lib-suite-runs-in-a-container
+container_suite() {
+    docker build -q -t engineering-standards/deploy-lib-suite:ci - <"${SCRIPT_DIR}/suite.Dockerfile" >/dev/null \
+        || { fail 'the suite image engineering-standards/deploy-lib-suite:ci did not build'; return; }
+    mkdir -p "${WORK}/bundles" || { fail 'the bundle directory could not be made'; return; }
+    # The templates cost about 50 s of hook calls; a wrongly skipped one fails loud in from_bundle.
+    if needs_templates "$@"; then
+        bundle_templates || { fail 'the fixture templates could not be bundled for the suite container'; return; }
+    fi
+    docker run --rm --network none --cap-drop ALL --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE --cap-add SETUID --cap-add SETGID --cap-add SETPCAP --security-opt no-new-privileges:true \
+        -e DEPLOY_LIB_TEST_BUNDLES=/bundles -v "${SCRIPT_DIR}:/src:ro" -v "${WORK}/bundles:/bundles:ro" \
+        engineering-standards/deploy-lib-suite:ci bash -- /src/test.sh "$@"
+    equals 'the suite container exits' "rc=$?" 'rc=0'
+}
+
+if [ "${MODE}" = container ]; then
+    INNER=()
+    for s in "${RUN_SECTIONS[@]}"; do
+        if [ "${s}" = hook ]; then section_hook; else INNER+=("${s}"); fi
+    done
+    [ "${#INNER[@]}" -eq 0 ] || container_suite "${INNER[@]}"
+else
+    for s in "${RUN_SECTIONS[@]}"; do "section_${s}"; done
+fi
+
+[ -z "${SUITE_CLEAN_BEFORE+set}" ] || grew 'the fixture commits added caller=root result=clean lines' \
     "${SUITE_CLEAN_BEFORE}" "$(clean_lines)"
 
 equals '/dev/null keeps its mode and owner across the suite (rule 26)' "$(stat -c '%a %u %g %F' /dev/null)" "${DEVNULL_BEFORE}"
