@@ -95,7 +95,7 @@ else
 fi
 joined_comments=''
 for f in "${SUITE}" "${files_run[@]/#/${SCRIPT_DIR}/}"; do
-    [ "$(uncommented <"${f}" | grep -cE '[[:space:]]#.*\\$')" = 0 ] || joined_comments+=" [${f##*/}]"
+    [ "$(uncommented <"${f}" | grep -cE '(^|[[:space:];&|()])#.*\\$')" = 0 ] || joined_comments+=" [${f##*/}]"
 done
 if [ -z "${joined_comments}" ]; then
     pass 'no trailing comment ends in a backslash, so the joined scan reads lines as bash does'
