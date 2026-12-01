@@ -6,7 +6,7 @@
 #      canary it must flag — a missing lint is a loud failure, never a skip (C9)
 #   2) shellcheck, style severity, on scripts/lib/{deploy,gate}/*.sh from outside this root, as an app's
 #      gate checks the vendored lib — every `source=` must resolve from the script itself
-#   3) scripts/vendor-perms-check-test.sh and dockerfile-unzip-check-test.sh, under bash and busybox sh
+#   3) scripts/lib/deploy/vendor-perms-check-test.sh and scripts/dockerfile-unzip-check-test.sh, under bash and busybox sh
 #   4) scripts/version-text-pair.sh and its own test — VERSION and
 #      ENGINEERING-STANDARDS.md move together, or neither moves — then
 #      scripts/deploy-lib-version.sh and its test (a lib change raises the lib's
@@ -145,7 +145,7 @@ step_2() {
 }
 
 step_3() {
-    bash -- "${REPO_ROOT}/scripts/vendor-perms-check-test.sh" || fail_step 3
+    bash -- "${REPO_ROOT}/scripts/lib/deploy/vendor-perms-check-test.sh" || fail_step 3
     bash -- "${REPO_ROOT}/scripts/dockerfile-unzip-check-test.sh" || fail_step 3
 }
 

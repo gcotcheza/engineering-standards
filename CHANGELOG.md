@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-01 — the vendor/ permissions check moves into the deploy lib (deploy-lib VERSION 2026-12-01.1; the standard is unchanged and VERSION is not bumped)
+**Card 1527.** `vendor-perms-check.sh`, its test and its mutant table move from `scripts/` to `scripts/lib/deploy/`,
+so a deploy, which `fleet-deploy` exports with only `deploy.sh` and `scripts/lib/deploy/`, can run the check (card 1329).
+The check itself is unchanged; gate step 3 runs the test from the new path and step 2 now shellchecks both. Every
+stamped lib header is re-stamped for 2026-12-01.1 so one lib version names one tree. Each app's `deploy_lib_ready`
+should name the new file. Why: `docs/decisions/`, vendor-perms-check-in-deploy-lib.
+
 ## 2026-11-30 — the deploy lib test runs by named section and in a throwaway container (deploy-lib VERSION 2026-11-30.1; the standard is unchanged and VERSION is not bumped)
 **Card 1518.** `scripts/lib/deploy/test.sh` takes section names (`--list` prints them) and `--container`, which runs
 the named sections as root in a throwaway container instead of the host's root; with no argument it runs every

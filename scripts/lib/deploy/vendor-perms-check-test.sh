@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Fixtures only: throwaway vendor/ trees in a temp dir drive the real scripts/vendor-perms-check.sh, every case
+# Fixtures only: throwaway vendor/ trees in a temp dir drive the real scripts/lib/deploy/vendor-perms-check.sh, every case
 # under bash and again under busybox sh with only busybox applets on PATH, as an Alpine image runs it (dash for case 6).
 #
-#   scripts/vendor-perms-check-test.sh
-#   VENDOR_PERMS_CHECK_SH=/path/mutant.sh scripts/vendor-perms-check-test.sh   the red proofs
-#   VP_TEST=$PWD/scripts/vendor-perms-check-test.sh scripts/guard-mutants.sh scripts/vendor-perms-check.sh scripts/vendor-perms-check-mutants.txt
+#   scripts/lib/deploy/vendor-perms-check-test.sh
+#   VENDOR_PERMS_CHECK_SH=/path/mutant.sh scripts/lib/deploy/vendor-perms-check-test.sh   the red proofs
+#   VP_TEST=$PWD/scripts/lib/deploy/vendor-perms-check-test.sh scripts/guard-mutants.sh scripts/lib/deploy/vendor-perms-check.sh scripts/lib/deploy/vendor-perms-check-mutants.txt
 set -uo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,5 +1,5 @@
-# T5 guard-deletion mutants for scripts/vendor-perms-check.sh (card 1014), for scripts/guard-mutants.sh.
-#   VP_TEST=$PWD/scripts/vendor-perms-check-test.sh scripts/guard-mutants.sh scripts/vendor-perms-check.sh scripts/vendor-perms-check-mutants.txt
+# T5 guard-deletion mutants for scripts/lib/deploy/vendor-perms-check.sh (card 1014), for scripts/guard-mutants.sh.
+#   VP_TEST=$PWD/scripts/lib/deploy/vendor-perms-check-test.sh scripts/guard-mutants.sh scripts/lib/deploy/vendor-perms-check.sh scripts/lib/deploy/vendor-perms-check-mutants.txt
 vp-argc@@VENDOR_PERMS_CHECK_SH="$MUTANT_TARGET" bash "$VP_TEST"@@[ "$#" -eq 1 ] || usage@@
 vp-strip-slash@@VENDOR_PERMS_CHECK_SH="$MUTANT_TARGET" bash "$VP_TEST"@@while :; do case ${VENDOR} in */) VENDOR=${VENDOR%/} ;; *) break ;; esac; done@@
 vp-empty@@VENDOR_PERMS_CHECK_SH="$MUTANT_TARGET" bash "$VP_TEST"@@[ -n "${VENDOR}" ] || usage@@
