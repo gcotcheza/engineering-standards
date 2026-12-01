@@ -1,9 +1,35 @@
 # Changelog
 
-## 2026-11-30 — the deploy lib test takes its work dir parent as a parameter (deploy-lib VERSION 2026-11-30; the standard is unchanged and VERSION is not bumped)
+## 2026-11-30 — the deploy lib test takes its work dir parent as a parameter (deploy-lib VERSION 2026-12-01.1; the standard is unchanged and VERSION is not bumped)
 **Card 1518 option B.** `scripts/lib/deploy/test.sh` now makes its work dir under `DEPLOY_LIB_TEST_TMP`, default
 `/srv/worker-scratch`, so a gate can point it elsewhere. The lib's own files are unchanged; every header is
-re-stamped for 2026-11-30 so one lib version names one tree.
+re-stamped for 2026-12-01.1 so one lib version names one tree.
+**Merge with card 1400 (#105).** The merge carried #105's pull-check awk (`pullnote`, `upbuilds`, the `nopull`
+records and the dated refusal) into `gate-image-tags.d/read-gate-sets.awk` and `judge-records.awk`; the date
+check stays in `gate-image-tags.sh`. The awk-file case is renumbered 107. VERSION rose to 2026-12-01.1, above both.
+
+## 2026-11-28 — deploy builds pull their base (deploy-lib VERSION 2026-11-28; the standard is unchanged and VERSION is not bumped)
+**Card 1400.** The same `php:8.5.12-fpm-alpine` tag had two digests on two boxes, and the cached one carried a
+CRITICAL and a HIGH a fresh pull did not. `deploy_compose` now gives every build a fresh base, through one helper,
+`deploy_compose_pull_args`: `build` reaches docker as `build --pull`; an `up`, `run` or `create` with `--build`
+first runs `build --pull` of the same profiles and services, then the caller's call unchanged (`up --pull` sets
+only the image pull policy, so any value but `--pull never` still gets the pre-build). A `build` that names `--pull`
+itself (reflection's `build --pull`), an `up`/`run`/`create --pull never` and a `--gated-by-hand` deploy are left as
+they are; orbit's `build --pull=false` is named under what stays open (orbit card 1504). App `deploy.sh` lines do not change. The suite's fixture moves to
+`compose-fixture.sh`, shared with the new `compose-pull-test.sh`; mutants: `scripts/deploy-lib-pull-mutants.txt`.
+Open: implicit builds of a missing image, rollback blocks, a pre-pull before the fast-forward, and the base digest
+in the deploy log (decision: deploy-builds-pull-their-base). Every header is re-stamped for 2026-11-28.
+**The gate half.** `gate-image-tags.sh` now prints a NOTE for every gate image build that does not pull a fresh
+base: a compose `build`, an `up`/`run`/`create --build`, or a raw `docker build`/`buildx build`. `--pull never` is
+noted as a deliberate choice, and a `docker run` is never judged. The summary counts them as `builds without pull:
+N`. The exit code is unchanged; refusing from a dated switch (proposed 2026-12-12) is the next stage. Cases 89-98;
+mutants: `scripts/gate-image-tags-pull-mutants.txt`.
+**The dated switch.** From `PULL_REFUSE_FROM` (2026-12-12, UTC; `GATE_IMAGE_TAGS_TODAY` pins the day for tests and
+must be YYYY-MM-DD) each such build is a `FAIL` naming the project root and `script:line`, and the check exits 1;
+before it, the NOTE (now naming the root too) leaves the exit code alone. Only a `build --pull` pulls a base: bare
+`--pull` or `--pull=true` on `build`/`docker build`/`buildx build`; any other value, a variable, or none fails closed.
+An `up`/`run`/`create --build` is always noted, whatever its `--pull`, and `--build` is read among the options only
+(a `run` stops at its service). Cases 99-106; 35 mutants.
 
 ## 2026-11-28 — S8: a security fix that is not truly urgent rides in the app's round PR (VERSION 2026-11-28)
 **Card 1435** (Ghie, 2026-11-28). S8 said every security fix is its own pull request; Ghie ruled that each app

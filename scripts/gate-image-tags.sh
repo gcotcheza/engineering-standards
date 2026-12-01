@@ -35,6 +35,9 @@
 # reported unresolved rather than skipped.
 set -uo pipefail
 
+# A gate build that does not pull its base is a NOTE before this date and a FAIL from it (card 1400).
+PULL_REFUSE_FROM=2026-12-12
+
 usage() { printf 'usage: gate-image-tags.sh [project-root]\n' >&2; exit 2; }
 
 case "${1:-}" in -h|--help) usage ;; esac
@@ -54,6 +57,8 @@ done
 ROOT="${1:-.}"
 [ -d "${ROOT}" ] || { printf 'gate-image-tags: not a directory: %s\n' "${ROOT}" >&2; exit 2; }
 ROOT="$(cd -- "${ROOT}" && pwd)"
+TODAY="${GATE_IMAGE_TAGS_TODAY-$(date -u +%F)}"
+[[ "${TODAY}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { printf 'gate-image-tags: GATE_IMAGE_TAGS_TODAY is not YYYY-MM-DD: [%s]\n' "${TODAY}" >&2; exit 2; }
 
 # -L so a symlinked compose file is read rather than skipped. A name outside the
 # compose conventions is read when it carries a top-level `services:`, because a
@@ -269,4 +274,4 @@ else
     printf '  gate scripts:     %s\n' "$(list "${GATE_SCRIPTS[@]}")"
 fi
 
-awk -F'\t' -v root="${ROOT}" -v odd="${ODD_LIST}" -v base="${BASE}" -f /srv/engineering-standards/scripts/gate-image-tags.d/judge-records.awk "${RECORDS}"
+awk -F'\t' -v root="${ROOT}" -v odd="${ODD_LIST}" -v base="${BASE}" -v refuse="${PULL_REFUSE_FROM}" -v today="${TODAY}" -f /srv/engineering-standards/scripts/gate-image-tags.d/judge-records.awk "${RECORDS}"

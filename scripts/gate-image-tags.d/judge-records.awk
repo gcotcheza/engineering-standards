@@ -1,4 +1,5 @@
 
+    BEGIN { pullrefused = (today "" >= refuse "") }
     function normproj(s,   out, i, c) {
         s = tolower(s); out = ""
         for (i = 1; i <= length(s); i++) {
@@ -100,6 +101,16 @@
         for (i = 1; i <= nf; i++) if (FL[i] != "") INSET[FL[i]] = 1
         next
     }
+    $1 == "nopull" {
+        nnopull++
+        how = ($4 == "chose" ? "builds with a --pull that chose not to pull" \
+            : ($4 == "upbuild" ? "builds through --build, whose --pull never pulls the base (build --pull first, then drop --build)" \
+            : ($4 == "unread" ? "builds, and this check could not tell whether it pulls (a word there is a variable)" \
+                : "builds without --pull")))
+        pullnotes = pullnotes sprintf("%s %s: %s:%d %s, so a cached base can ship holes upstream fixed (T9/S8, card 1400; refused from %s)\n", \
+            (pullrefused ? "FAIL" : "NOTE:"), root, $2, $3, how, refuse)
+        next
+    }
     $1 == "mention" {
         nment++
         mlist = mlist (mlist ? "; " : "") sprintf("%s:%d", $2, $3)
@@ -175,9 +186,11 @@
             }
         }
         if (loose) printf "  overlay tags:     %s — in no gate run read here\n", loose
+        printf "  builds without pull: %d\n", nnopull
+        printf "%s", pullnotes
         n = 0
         for (t in tags) if (built[t] && gn[t] && pn[t]) bad[++n] = t
-        if (n == 0 && noddfiles == 0 && nrun == 0 && nsetbad == 0 && narr == 0) {
+        if (n == 0 && noddfiles == 0 && nrun == 0 && nsetbad == 0 && narr == 0 && !(pullrefused && nnopull)) {
             if (nbuilt == 0) {
                 printf "ok %s: no built image tag resolved here — nothing a gate run could overwrite\n", root
                 exit 0
@@ -210,6 +223,7 @@
         if (nrun) printf "gate-image-tags: %d gate run(s) reach a tag production is recreated from (T9)\n", nrun
         if (noddfiles) printf "gate-image-tags: %d unrecognised compose file(s) build a tag — which side builds it is a guess (T9)\n", noddfiles
         if (nsetbad) printf "gate-image-tags: %d unread compose call(s) — a set this check cannot read is a set it cannot clear (T9)\n", nsetbad
+        if (pullrefused && nnopull) printf "gate-image-tags: %d gate build(s) do not pull their base (T9/S8, card 1400)\n", nnopull
         if (narr) printf "gate-image-tags: %d unread array word(s) among compose options — a set this check cannot read is a set it cannot clear (T9)\n", narr
         exit 1
     }

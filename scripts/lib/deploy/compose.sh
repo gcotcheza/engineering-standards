@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-11-30 sha256:a0c87e3e741592e0e9ad26a6fcf9576b7a1a25b1e37e4a13b338b492d059e9f8
+# fleet-deploy-lib 2026-12-01.1 sha256:f85df4c9482de475d3f4e79c6337e270aa617932f7fa3389837f5733f5c0dea2
 # shellcheck shell=bash
 # Root's compose reads no file the app user can edit: compose files exported beside this lib by
 # fleet-deploy, and root's /etc/fleet/app-env/<app>.env. docs/DECISIONS.md (backlog 320)
@@ -155,10 +155,51 @@ deploy_compose_buildcheck() { # root, run dir, config json -> 0, or 1 with DEPLO
     done < <(printf '%s' "$3" | jq -r '.services // {} | .[] | .build? // empty | select(.dockerfile_inline == null) | "\(.context)\t\(.dockerfile // "Dockerfile")"')
 }
 
+# A build pulls its base: build gets --pull, an up/run/create --build first runs build --pull of its services.
+# A build with its own --pull, an up/run/create --pull never, or a by-hand deploy is left as it is. decision: deploy-builds-pull-their-base
+deploy_compose_pull_args() { # subcommand, compose args -> DEPLOY_COMPOSE_ARGS, DEPLOY_COMPOSE_PREBUILD
+    local sub=$1 a at='' value='' pull='' build='' globals=() svcs=()
+    shift
+    DEPLOY_COMPOSE_ARGS=("$@") DEPLOY_COMPOSE_PREBUILD=()
+    [ "${DEPLOY_COMPOSE_BY_HAND:-0}" != 1 ] || return 0
+    for a in "$@"; do
+        if [ -n "$value" ]; then
+            value=''; [ -n "$at" ] || globals+=("$a")
+            [ -z "$pull" ] || [ "$a" != never ] || return 0
+            pull=''; continue
+        fi
+        if [ -z "$at" ]; then
+            case $a in
+                --profile|--progress|--ansi|--parallel) globals+=("$a"); value=1 ;;
+                -*) globals+=("$a") ;;
+                *) at=1 ;;
+            esac
+            continue
+        fi
+        case $a in
+            --pull) [ "$sub" != build ] || return 0; value=1 pull=1 ;;
+            --pull=never) return 0 ;;
+            --pull=*) [ "$sub" != build ] || return 0 ;;
+            --build) build=1 ;;
+            --attach|--exit-code-from|--no-attach|--scale|-t|--timeout|--wait-timeout|--cap-add|--cap-drop|--entrypoint|-e|--env|--env-from-file|-l|--label|--name|-p|--publish|-u|--user|-v|--volume|-w|--workdir) value=1 ;;
+            -*) ;;
+            *) svcs+=("$a"); [ "$sub" != run ] || break ;;
+        esac
+    done
+    case $sub in
+        build) DEPLOY_COMPOSE_ARGS=("${globals[@]}" build --pull "${@:${#globals[@]}+2}") ;;
+        up|run|create) [ -z "$build" ] || DEPLOY_COMPOSE_PREBUILD=("${globals[@]}" build --pull "${svcs[@]}") ;;
+    esac
+}
+
 # The one root compose argv: run <root> <docker> <env file> <file>… -- <compose args>.
 deploy_compose_exec() {
     local root docker env run f sub json files=() argv=()
-    [ "${1:-}" = run ] || { printf 'REFUSED: compose.sh runs only as: compose.sh run <root> <docker> <env file> <file>… -- <args>\n' >&2; return 1; }
+    case ${1:-} in
+        run) DEPLOY_COMPOSE_BY_HAND=0 ;;
+        run-by-hand) DEPLOY_COMPOSE_BY_HAND=1 ;;
+        *) printf 'REFUSED: compose.sh runs only as: compose.sh run <root> <docker> <env file> <file>… -- <args>\n' >&2; return 1 ;;
+    esac
     root=${2:-} docker=${3:-} env=${4:-}
     shift 4 || return 1
     while [ $# -gt 0 ] && [ "$1" != -- ]; do files+=("$1"); shift; done
@@ -193,7 +234,9 @@ deploy_compose_exec() {
             deploy_compose_buildcheck "$root" "$run" "$json" || { printf 'REFUSED: %s\n' "$DEPLOY_COMPOSE_ERR" >&2; return 1; } ;;
     esac
     for f in "${!COMPOSE_@}"; do unset "$f"; done
-    "$docker" "${argv[@]}" "$@" || return
+    deploy_compose_pull_args "$sub" "$@"
+    [ "${#DEPLOY_COMPOSE_PREBUILD[@]}" -eq 0 ] || "$docker" "${argv[@]}" "${DEPLOY_COMPOSE_PREBUILD[@]}" || return
+    "$docker" "${argv[@]}" "${DEPLOY_COMPOSE_ARGS[@]}" || return
     ! deploy_compose_caches_config "$@" || { config_cache_private "$root"; return; }
     config_cache_check "$root" >/dev/null 2>&1 && return 0
     printf 'NOTE: compose %s left a cached config that is not owner-only (a config:cache this lib did not see?), so it is made owner-only now\n' "$sub" >&2
@@ -299,7 +342,7 @@ deploy_compose_pieces() { # root, env file, run dir, file… -> 0, or 1 with DEP
 
 # deploy_compose_init <merge sha>, before the first compose call; ROOT set, DEPLOY_COMPOSE_FILES optional.
 deploy_compose_init() {
-    local root env run json exported
+    local root env run json exported mode
     root=$(CDPATH='' cd -P -- "${ROOT:-}" 2>/dev/null && pwd -P) || refuse "ROOT '${ROOT:-}' is not a directory."
     env="${DEPLOY_APP_ENV_DIR:-/etc/fleet/app-env}/$(basename -- "$root").env"
     run=$(CDPATH='' cd -P -- "$(dirname -- "$FLEET_COMPOSE_LIB")/../../.." && pwd -P)
@@ -308,7 +351,9 @@ deploy_compose_init() {
     exported=$(head -c 41 "$run/export-sha" | tr -d '\n')
     [ "$exported" = "${1:-}" ] || refuse "the compose files were exported at ${exported:-nothing}, not the merge ${1:-(none)} this deploy lands."
     [[ ${DOCKER:-docker} =~ $FLEET_COMPOSE_WORD ]] || refuse "DOCKER '${DOCKER:-}' is not one plain word."
-    DEPLOY_COMPOSE="bash -- $FLEET_COMPOSE_LIB run $root ${DOCKER:-docker} $env ${DEPLOY_COMPOSE_FILE_LIST[*]} --"
+    mode=run
+    [ "${BY_HAND:-0}" != 1 ] || mode='run-by-hand'
+    DEPLOY_COMPOSE="bash -- $FLEET_COMPOSE_LIB $mode $root ${DOCKER:-docker} $env ${DEPLOY_COMPOSE_FILE_LIST[*]} --"
     json=$($DEPLOY_COMPOSE --profile '*' config --no-env-resolution --format json) || refuse "compose config failed, so the policy could not be checked."
     deploy_compose_policy "$root" "$json" "$DEPLOY_COMPOSE_APP" "$env" deploy_compose || refuse "$DEPLOY_COMPOSE_ERR"
     say "COMPOSE root's files: ${DEPLOY_COMPOSE_FILE_LIST[*]} at ${exported:0:12}, env $env, policy clean"
