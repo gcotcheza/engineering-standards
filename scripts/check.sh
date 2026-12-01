@@ -158,11 +158,14 @@ step_4() {
     bash -- "${REPO_ROOT}/scripts/w4-closing-line-test.sh" || fail_step 4
     bash -- "${REPO_ROOT}/scripts/bash-dashdash-scan.sh" "${REPO_ROOT}" || fail_step 4
     bash -- "${REPO_ROOT}/scripts/bash-dashdash-scan-test.sh" || fail_step 4
-    # The prose names the routes; the mutant tables are test data that rewrite the root gate's env -i lines or the scanner's;
-    # the deploy lib's test.sh has one git-as shim line that drops HOME on purpose until card 759, skipped by its sha256.
+    # The prose names the routes; the mutant tables are test data; test.sh's git-as shim (card 759) and judge.sh's two
+    # read-only mirror git lines drop HOME on purpose, each skipped by its sha256. decision: judge-mirror-git-lines-skipped
     HOOK_BYPASS_GIT="${GIT}" bash -- "${REPO_ROOT}/scripts/hook-bypass-scan.sh" "${REPO_ROOT}" CHANGELOG.md ENGINEERING-STANDARDS.md ROLLOUT.md \
         scripts/gate-run-mutants.txt scripts/gate-run-lib-run-mutants.txt scripts/hook-bypass-scan-mutants.txt \
-        scripts/lib/deploy/test.sh:1b7e399fa4854b12935e4d8a134702d16122764eff22cb6f2de87a924e705a9b || fail_step 4
+        scripts/deploy-lib-judge-mutants.txt \
+        scripts/lib/deploy/test.sh:1b7e399fa4854b12935e4d8a134702d16122764eff22cb6f2de87a924e705a9b \
+        scripts/lib/deploy/judge.sh:2a002615f07cd390c17bdbedea21ff739b99ec507d8e9fa0d37007c83039badc \
+        scripts/lib/deploy/judge.sh:2944a85c81787a297081c09270b9d07b49a4a5c6ae57ef24260dc0360217f240 || fail_step 4
     bash -- "${REPO_ROOT}/scripts/hook-bypass-scan-test.sh" || fail_step 4
 }
 
