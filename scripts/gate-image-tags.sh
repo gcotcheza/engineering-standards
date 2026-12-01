@@ -35,12 +35,17 @@
 # reported unresolved rather than skipped.
 set -uo pipefail
 
+# A gate build that does not pull its base is a NOTE before this date and a FAIL from it (card 1400).
+PULL_REFUSE_FROM=2026-12-12
+
 usage() { printf 'usage: gate-image-tags.sh [project-root]\n' >&2; exit 2; }
 
 case "${1:-}" in -h|--help) usage ;; esac
 ROOT="${1:-.}"
 [ -d "${ROOT}" ] || { printf 'gate-image-tags: not a directory: %s\n' "${ROOT}" >&2; exit 2; }
 ROOT="$(cd -- "${ROOT}" && pwd)"
+TODAY="${GATE_IMAGE_TAGS_TODAY-$(date -u +%F)}"
+[[ "${TODAY}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { printf 'gate-image-tags: GATE_IMAGE_TAGS_TODAY is not YYYY-MM-DD: [%s]\n' "${TODAY}" >&2; exit 2; }
 
 # -L so a symlinked compose file is read rather than skipped. A name outside the
 # compose conventions is read when it carries a top-level `services:`, because a
@@ -470,6 +475,32 @@ read_gate_sets() {
             return v
         }
         function bad(t) { BAD = BAD (BAD ? "; " : "") t }
+        # The words from p to the end of a build: does it pull its base? Only a bare --pull or
+        # --pull=true does; the last one wins.
+        function pullnote(p, cnt,   t, v, why, pulls) {
+            why = "none"; pulls = 0
+            for (; p <= cnt && T[p] !~ /^[;()}|&<>]$/; p++) {
+                t = T[p]; gsub("[\"" q "]", "", t)
+                if (t == "--pull" || t ~ /^--pull=/) {
+                    v = (t == "--pull") ? "true" : substr(t, 8)
+                    gsub("[\"" q "]", "", v)
+                    pulls = (v == "true")
+                    why = (v ~ /\$/) ? "unread" : "chose"
+                } else if (t ~ /\$/ && why == "none") why = "unread"
+            }
+            if (!pulls) out(sprintf("nopull\t%s\t%d\t%s\n", script, CURLN, why), 0)
+        }
+        # Does an up|run|create name --build among its options? The first service word of a run ends them.
+        function upbuilds(p, cnt, run,   t, skip) {
+            for (; p <= cnt && T[p] !~ /^[;()}|&<>]$/; p++) {
+                t = T[p]; gsub("[\"" q "]", "", t)
+                if (skip) skip = 0
+                else if (t == "--build") return 1
+                else if (t ~ /^(--pull|--attach|--exit-code-from|--no-attach|--scale|-t|--timeout|--wait-timeout|--cap-add|--cap-drop|--entrypoint|-e|--env|--env-from-file|-l|--label|--name|-p|--publish|-u|--user|-v|--volume|-w|--workdir)$/) skip = 1
+                else if (run && t !~ /^-/) return 0
+            }
+            return 0
+        }
         # A record is held back until the end: a file set defined for a wrapper
         # is judged where the wrapper is used, so its own line says nothing.
         function out(t, d) { nout++; OUTT[nout] = t; OUTD[nout] = d }
@@ -589,6 +620,8 @@ read_gate_sets() {
                 cnt = tokenize(LS[i], LM[i])
                 for (k = 1; k <= cnt; k++) {
                     start = 0; wrap = ""
+                    if (T[k] == "docker" && T[k + 1] == "build") pullnote(k + 2, cnt)
+                    else if (T[k] == "docker" && T[k + 1] == "buildx" && T[k + 2] == "build") pullnote(k + 3, cnt)
                     if (T[k] == "docker" && T[k + 1] == "compose") start = k + 2
                     else if (T[k] == "docker-compose") start = k + 1
                     else {
@@ -632,6 +665,9 @@ read_gate_sets() {
                         subc = t; break
                     }
                     if (subc == "" || subc ~ /\$[@*]/) subc = "-"
+                    # decision: deploy-builds-pull-their-base
+                    if (subc == "build") pullnote(p + 1, cnt)
+                    else if (subc ~ /^(up|run|create)$/ && upbuilds(p + 1, cnt, subc == "run")) out(sprintf("nopull\t%s\t%d\tupbuild\n", script, CURLN), 0)
                     # An array or function holding a file set but no subcommand
                     # of its own is judged where it is used, not where it is set.
                     if (wrap == "" && subc == "-") {
@@ -910,7 +946,8 @@ else
     printf '  gate scripts:     %s\n' "$(list "${GATE_SCRIPTS[@]}")"
 fi
 
-awk -F'\t' -v root="${ROOT}" -v odd="${ODD_LIST}" -v base="${BASE}" '
+awk -F'\t' -v root="${ROOT}" -v odd="${ODD_LIST}" -v base="${BASE}" -v refuse="${PULL_REFUSE_FROM}" -v today="${TODAY}" '
+    BEGIN { pullrefused = (today "" >= refuse "") }
     function normproj(s,   out, i, c) {
         s = tolower(s); out = ""
         for (i = 1; i <= length(s); i++) {
@@ -1012,6 +1049,16 @@ awk -F'\t' -v root="${ROOT}" -v odd="${ODD_LIST}" -v base="${BASE}" '
         for (i = 1; i <= nf; i++) if (FL[i] != "") INSET[FL[i]] = 1
         next
     }
+    $1 == "nopull" {
+        nnopull++
+        how = ($4 == "chose" ? "builds with a --pull that chose not to pull" \
+            : ($4 == "upbuild" ? "builds through --build, whose --pull never pulls the base (build --pull first, then drop --build)" \
+            : ($4 == "unread" ? "builds, and this check could not tell whether it pulls (a word there is a variable)" \
+                : "builds without --pull")))
+        pullnotes = pullnotes sprintf("%s %s: %s:%d %s, so a cached base can ship holes upstream fixed (T9/S8, card 1400; refused from %s)\n", \
+            (pullrefused ? "FAIL" : "NOTE:"), root, $2, $3, how, refuse)
+        next
+    }
     $1 == "mention" {
         nment++
         mlist = mlist (mlist ? "; " : "") sprintf("%s:%d", $2, $3)
@@ -1087,9 +1134,11 @@ awk -F'\t' -v root="${ROOT}" -v odd="${ODD_LIST}" -v base="${BASE}" '
             }
         }
         if (loose) printf "  overlay tags:     %s — in no gate run read here\n", loose
+        printf "  builds without pull: %d\n", nnopull
+        printf "%s", pullnotes
         n = 0
         for (t in tags) if (built[t] && gn[t] && pn[t]) bad[++n] = t
-        if (n == 0 && noddfiles == 0 && nrun == 0 && nsetbad == 0 && narr == 0) {
+        if (n == 0 && noddfiles == 0 && nrun == 0 && nsetbad == 0 && narr == 0 && !(pullrefused && nnopull)) {
             if (nbuilt == 0) {
                 printf "ok %s: no built image tag resolved here — nothing a gate run could overwrite\n", root
                 exit 0
@@ -1122,6 +1171,7 @@ awk -F'\t' -v root="${ROOT}" -v odd="${ODD_LIST}" -v base="${BASE}" '
         if (nrun) printf "gate-image-tags: %d gate run(s) reach a tag production is recreated from (T9)\n", nrun
         if (noddfiles) printf "gate-image-tags: %d unrecognised compose file(s) build a tag — which side builds it is a guess (T9)\n", noddfiles
         if (nsetbad) printf "gate-image-tags: %d unread compose call(s) — a set this check cannot read is a set it cannot clear (T9)\n", nsetbad
+        if (pullrefused && nnopull) printf "gate-image-tags: %d gate build(s) do not pull their base (T9/S8, card 1400)\n", nnopull
         if (narr) printf "gate-image-tags: %d unread array word(s) among compose options — a set this check cannot read is a set it cannot clear (T9)\n", narr
         exit 1
     }' "${RECORDS}"

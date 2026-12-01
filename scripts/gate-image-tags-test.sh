@@ -5,12 +5,15 @@
 #
 #   scripts/gate-image-tags-test.sh
 #   GATE_IMAGE_TAGS_SH=/tmp/mutant.sh scripts/gate-image-tags-test.sh   the red proofs
+#   GATE_IMAGE_TAGS_ONLY=pull scripts/gate-image-tags-test.sh            cases 89-106 alone
 # The root-exec guard pins the own-dir root below only under spelled-out set flags, its name written bare once,
 # and reads the check only while this file never names the Laravel CLI (cases 87/88).
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CHECK="${GATE_IMAGE_TAGS_SH:-${SCRIPT_DIR}/gate-image-tags.sh}"
+# Before the pull switch's date, so a build without --pull stays a NOTE; cases 103/104 move it.
+export GATE_IMAGE_TAGS_TODAY=2026-12-11
 
 fails=0
 pass()  { printf 'ok   %s\n' "$*"; }
@@ -71,7 +74,142 @@ gate_script() { mkdir -p "${WORK}/$1/scripts"; printf '%s\n' "$3" >"${WORK}/$1/s
 
 append() { printf '%s\n' "$3" >>"${WORK}/$1/$2"; }
 
-run() { OUT="$(bash "${CHECK}" "${WORK}/$1" 2>&1)"; RC=$?; }
+run() { OUT="$(bash -- "${CHECK}" "${WORK}/$1" 2>&1)"; RC=$?; }
+
+# --- 89-106. a gate build that does not pull its base is a NOTE, and a FAIL from 2026-12-12 (card 1400)
+# $1 project, $2 the e2e script; the baseline runs the same files with no build line.
+pull_fixture() {
+    service "$1" docker-compose.e2e.yml 'pc/app:e2e' build
+    service "$1" docker-compose.yml     "${3:-pc/app:latest}"
+    gate_script "$1" e2e.sh "$2"
+}
+runat() { OUT="$(GATE_IMAGE_TAGS_TODAY="$1" bash -- "${CHECK}" "${WORK}/$2" 2>&1)"; RC=$?; }
+NOTE_TAIL='so a cached base can ship holes upstream fixed \(T9/S8, card 1400; refused from [0-9]{4}-[0-9]{2}-[0-9]{2}\)$'
+UPBUILD='builds through --build, whose --pull never pulls the base \(build --pull first, then drop --build\)'
+pull_cases() {
+    pull_fixture pullbase 'true'
+    run pullbase; BASE_RC=${RC}
+    pull_fixture pullbuild 'docker compose -f docker-compose.e2e.yml build app'
+    run pullbuild
+    matches 'case 89: a plain build is a NOTE' "${OUT}" "^NOTE: ${WORK}/pullbuild: scripts/e2e\.sh:1 builds without --pull, ${NOTE_TAIL}"
+    matches 'case 89: counted' "${OUT}" '^  builds without pull: 1$'
+    equals  'case 89: exit code' "${RC}" "${BASE_RC}"
+    pull_fixture pullpull 'docker compose -f docker-compose.e2e.yml build --pull app'
+    run pullpull
+    lacks   'case 90: build --pull is no NOTE' "${OUT}" '^NOTE:'
+    matches 'case 90: counted as none' "${OUT}" '^  builds without pull: 0$'
+    equals  'case 90: exit code' "${RC}" "${BASE_RC}"
+    pull_fixture pullup 'docker compose -f docker-compose.e2e.yml up -d --build'
+    run pullup
+    matches 'case 91: up --build is a NOTE' "${OUT}" "^NOTE: ${WORK}/pullup: scripts/e2e\.sh:1 ${UPBUILD}, ${NOTE_TAIL}"
+    equals  'case 91: exit code' "${RC}" "${BASE_RC}"
+    pull_fixture pullupnb 'docker compose -f docker-compose.e2e.yml up -d'
+    run pullupnb
+    lacks   'case 92: up without --build is no NOTE' "${OUT}" '^NOTE:'
+    matches 'case 92: counted as none' "${OUT}" '^  builds without pull: 0$'
+    equals  'case 92: exit code' "${RC}" "${BASE_RC}"
+    pull_fixture pullnever 'docker compose -f docker-compose.e2e.yml up -d --build --pull never'
+    run pullnever
+    matches 'case 93: up --build --pull never is the same NOTE' "${OUT}" \
+        "^NOTE: ${WORK}/pullnever: scripts/e2e\.sh:1 ${UPBUILD}, ${NOTE_TAIL}"
+    equals  'case 93: exit code' "${RC}" "${BASE_RC}"
+    pull_fixture pullrun 'docker run --pull never --rm zricethezav/gitleaks:v8 detect --source .'
+    run pullrun
+    lacks   'case 94: a pinned tool run is never judged' "${OUT}" '^NOTE:'
+    matches 'case 94: counted as none' "${OUT}" '^  builds without pull: 0$'
+    equals  'case 94: exit code' "${RC}" "${BASE_RC}"
+    pull_fixture pullraw 'docker build -t x:e2e .'
+    run pullraw
+    matches 'case 95: a raw docker build is a NOTE' "${OUT}" "^NOTE: ${WORK}/pullraw: scripts/e2e\.sh:1 builds without --pull, ${NOTE_TAIL}"
+    equals  'case 95: exit code' "${RC}" "${BASE_RC}"
+    pull_fixture pullcount $'docker compose -f docker-compose.e2e.yml build app\ndocker compose -f docker-compose.e2e.yml build --pull=true app\ndocker buildx build --pull=false -t x:e2e .'
+    run pullcount
+    matches 'case 96: two of three builds counted' "${OUT}" '^  builds without pull: 2$'
+    matches 'case 96: the buildx --pull=false is the chosen one' "${OUT}" "^NOTE: ${WORK}/pullcount: scripts/e2e\.sh:3 builds with a --pull that chose not to pull, "
+    lacks   'case 96: the pulled build is no NOTE' "${OUT}" "^NOTE: ${WORK}/pullcount: scripts/e2e\.sh:2 "
+    equals  'case 96: exit code' "${RC}" "${BASE_RC}"
+    pull_fixture pullsharedbase 'true' 'pc/app:e2e'
+    run pullsharedbase; SHARED_RC=${RC}
+    pull_fixture pullshared 'docker compose -f docker-compose.e2e.yml build app' 'pc/app:e2e'
+    run pullshared
+    matches 'case 97: a NOTE beside a FAIL is still printed' "${OUT}" "^NOTE: ${WORK}/pullshared: scripts/e2e\.sh:1 builds without --pull, "
+    equals  'case 97: the FAIL exit code is unchanged' "${RC}" "${SHARED_RC}"
+    equals  'case 97: and it is a FAIL' "${RC}" 1
+    pull_fixture pullvar "docker build \${BUILD_FLAGS} -t x:e2e ."
+    run pullvar
+    matches 'case 98: a variable among the words is could-not-tell' "${OUT}" \
+        "^NOTE: ${WORK}/pullvar: scripts/e2e\.sh:1 builds, and this check could not tell whether it pulls \(a word there is a variable\), ${NOTE_TAIL}"
+    equals  'case 98: exit code' "${RC}" "${BASE_RC}"
+    pull_fixture pullallow $'docker build --pull -t x:e2e .\ndocker buildx build --pull=true -t x:e2e .\ndocker compose -f docker-compose.e2e.yml build "--pull" app\ndocker compose -f docker-compose.e2e.yml build --pull never app\ndocker compose -f docker-compose.e2e.yml up -d'
+    run pullallow
+    lacks   'case 99: every allow-listed --pull pulls (a boolean --pull takes no value)' "${OUT}" '^NOTE:'
+    matches 'case 99: counted as none' "${OUT}" '^  builds without pull: 0$'
+    equals  'case 99: exit code' "${RC}" "${BASE_RC}"
+    pull_fixture pullchose $'docker build --pull=false -t x:e2e .\ndocker compose -f docker-compose.e2e.yml build --pull=1 app\ndocker compose -f docker-compose.e2e.yml build --pull --pull=false app'
+    run pullchose
+    matches 'case 100: all three are counted' "${OUT}" '^  builds without pull: 3$'
+    for l in 1 2 3; do
+        matches "case 100: line ${l} chose not to pull" "${OUT}" \
+            "^NOTE: ${WORK}/pullchose: scripts/e2e\.sh:${l} builds with a --pull that chose not to pull, ${NOTE_TAIL}"
+    done
+    equals  'case 100: exit code' "${RC}" "${BASE_RC}"
+    pull_fixture pullvalvar $'docker build --pull=${PULL} -t x:e2e .\ndocker compose -f docker-compose.e2e.yml build --pull="${PULL}" app'
+    run pullvalvar
+    matches 'case 101: a variable value is counted' "${OUT}" '^  builds without pull: 2$'
+    for l in 1 2; do
+        matches "case 101: line ${l} could not tell" "${OUT}" \
+            "^NOTE: ${WORK}/pullvalvar: scripts/e2e\.sh:${l} builds, and this check could not tell whether it pulls \(a word there is a variable\), ${NOTE_TAIL}"
+    done
+    pull_fixture pullupany $'docker compose -f docker-compose.e2e.yml up -d --build --pull always\ndocker compose -f docker-compose.e2e.yml run --build --pull=always app\ndocker compose -f docker-compose.e2e.yml create --build --pull \'always\'\ndocker compose -f docker-compose.e2e.yml up -d --pull missing --build\ndocker compose -f docker-compose.e2e.yml up -d web --build\ndocker compose -f docker-compose.e2e.yml run -w /app --build app true'
+    run pullupany
+    matches 'case 105: up, run and create --build are counted whatever their --pull' "${OUT}" '^  builds without pull: 6$'
+    for l in 1 2 3 4 5 6; do
+        matches "case 105: line ${l} builds through --build" "${OUT}" "^NOTE: ${WORK}/pullupany: scripts/e2e\.sh:${l} ${UPBUILD}, ${NOTE_TAIL}"
+    done
+    equals  'case 105: exit code' "${RC}" "${BASE_RC}"
+    pull_fixture pullrunword $'docker compose -f docker-compose.e2e.yml run --rm app sh -c "make --build"\ndocker compose -f docker-compose.e2e.yml run --rm -w /app app make --build\ndocker compose -f docker-compose.e2e.yml run --pull always -e X=1 app true --build\ndocker compose -f docker-compose.e2e.yml up -d --pull always'
+    run pullrunword
+    lacks   'case 106: a --build in a run'"'"'s command, or an option'"'"'s value skipped, is no NOTE' "${OUT}" '^NOTE:'
+    matches 'case 106: counted as none' "${OUT}" '^  builds without pull: 0$'
+    equals  'case 106: exit code' "${RC}" "${BASE_RC}"
+    runat 2026-12-11 pullbuild
+    matches 'case 102: the day before, still a NOTE' "${OUT}" "^NOTE: ${WORK}/pullbuild: scripts/e2e\.sh:1 builds without --pull, ${NOTE_TAIL}"
+    lacks   'case 102: and no FAIL' "${OUT}" '^FAIL|^gate-image-tags: [0-9]+ gate build'
+    equals  'case 102: exit code' "${RC}" "${BASE_RC}"
+    for d in 2026-12-12 2027-01-01; do
+        runat "${d}" pullbuild
+        matches "case 103: ${d} the same build is a FAIL naming the app and the call" "${OUT}" \
+            "^FAIL ${WORK}/pullbuild: scripts/e2e\.sh:1 builds without --pull, ${NOTE_TAIL}"
+        lacks   "case 103: ${d} not a NOTE" "${OUT}" '^NOTE:'
+        matches "case 103: ${d} still counted" "${OUT}" '^  builds without pull: 1$'
+        matches "case 103: ${d} summed" "${OUT}" '^gate-image-tags: 1 gate build\(s\) do not pull their base \(T9/S8, card 1400\)$'
+        equals  "case 103: ${d} exit code" "${RC}" 1
+        runat "${d}" pullchose
+        matches "case 103: ${d} a chosen --pull is a FAIL too" "${OUT}" "^FAIL ${WORK}/pullchose: scripts/e2e\.sh:3 builds with a --pull that chose not to pull, "
+        equals  "case 103: ${d} chosen exit code" "${RC}" 1
+        runat "${d}" pullvalvar
+        matches "case 103: ${d} could-not-tell is a FAIL too" "${OUT}" "^FAIL ${WORK}/pullvalvar: scripts/e2e\.sh:1 builds, and this check could not tell"
+        equals  "case 103: ${d} could-not-tell exit code" "${RC}" 1
+        runat "${d}" pullallow
+        lacks   "case 103: ${d} builds that pull are no FAIL" "${OUT}" '^FAIL'
+        equals  "case 103: ${d} pulling exit code" "${RC}" "${BASE_RC}"
+    done
+    for d in 2026/12/12 2026-12-1 '' 'today'; do
+        runat "${d}" pullbuild
+        matches "case 104: GATE_IMAGE_TAGS_TODAY=[${d}] fails loud" "${OUT}" '^gate-image-tags: GATE_IMAGE_TAGS_TODAY is not YYYY-MM-DD: '
+        equals  "case 104: [${d}] exit code" "${RC}" 2
+    done
+}
+finish() {
+    if [ "${fails}" -eq 0 ]; then
+        printf 'gate-image-tags-test: all checks passed\n'
+        exit 0
+    fi
+    printf 'gate-image-tags-test: %d check(s) failed\n' "${fails}" >&2
+    exit 1
+}
+# GATE_IMAGE_TAGS_ONLY=pull runs cases 89-106 alone, so a mutant table of them fits one call.
+[ "${GATE_IMAGE_TAGS_ONLY:-}" != pull ] || { pull_cases; finish; }
 
 # --- 1. one tag built by the gate and run in production -> FAIL ----------------
 service shared docker-compose.e2e.yml 'demo/app:latest' build
@@ -1620,9 +1758,5 @@ else
     printf 'skip case 87/88: GATE_IMAGE_TAGS_SH names another file; mutate a copied scripts/ dir instead\n'
 fi
 
-if [ "${fails}" -eq 0 ]; then
-    printf 'gate-image-tags-test: all checks passed\n'
-    exit 0
-fi
-printf 'gate-image-tags-test: %d check(s) failed\n' "${fails}" >&2
-exit 1
+pull_cases
+finish
