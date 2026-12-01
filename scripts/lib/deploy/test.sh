@@ -4,10 +4,11 @@
 #
 #   scripts/lib/deploy/test.sh
 #   DEPLOY_LIB_DIR=/tmp/mutant scripts/lib/deploy/test.sh   the red proofs
+#   DEPLOY_LIB_TEST_TMP=/srv/worker-scratch/<lane> scripts/lib/deploy/test.sh   absolute work dir parent
 #
 # It reads no checkout, runs no docker, no gh and no heavy-work. Fixture commits run the
 # real fleet hook (S1); the hook canary reads its log, so the suite runs as root.
-# FAKE_CALLS strings stay single-quoted on purpose: the driver eval's them. WORK is fixed under
+# FAKE_CALLS strings stay single-quoted on purpose: the driver eval's them. WORK defaults to
 # /srv/worker-scratch (root 755, exec), never TMPDIR: summary.sh refuses /tmp and /run is noexec.
 # It carries a kind=lane .fleet-scratch label, so the scratch lint knows whose it is (card 537).
 # shellcheck disable=SC2016
@@ -47,8 +48,10 @@ matches() {
     if grep -qE "$3" <<<"$2"; then pass "$1"; else fail "$1 — [$2] does not match /$3/"; fi
 }
 
-WORK="$(mktemp -d -p /srv/worker-scratch deploy-lib-test.XXXXXXXX)" || { printf 'cannot make a work directory under /srv/worker-scratch\n' >&2; exit 1; }
-trap 'rm -rf "${WORK}"' EXIT
+WORK_PARENT="${DEPLOY_LIB_TEST_TMP:-/srv/worker-scratch}"
+case "${WORK_PARENT}" in /*) ;; *) printf 'DEPLOY_LIB_TEST_TMP must be an absolute path: %s\n' "${WORK_PARENT}" >&2; exit 1 ;; esac
+WORK="$(mktemp -d -p "${WORK_PARENT}" deploy-lib-test.XXXXXXXX)" || { printf 'cannot make a work directory under %s\n' "${WORK_PARENT}" >&2; exit 1; }
+trap 'rm -rf "${WORK:?}"' EXIT
 # The lane label the scratch lint accepts for a lane with no PR (card 537); FLEET_SCRATCH_OWNER is its seam.
 SCRATCH_LABEL="$(printf 'kind=lane\ncard=537\nowner=%s' "${FLEET_SCRATCH_OWNER:-pv}")"
 printf '%s\n' "${SCRATCH_LABEL}" >"${WORK}/.fleet-scratch" || { printf 'cannot label the work directory %s\n' "${WORK}" >&2; exit 1; }
@@ -429,7 +432,7 @@ case "${OUT}" in
 esac
 
 # --- 0b. the work directory carries its lane label (card 537) -------------------
-equals 'the work directory under /srv/worker-scratch carries its lane label' "$(cat "${WORK}/.fleet-scratch" 2>&1)" \
+equals 'the work directory carries its lane label' "$(cat "${WORK}/.fleet-scratch" 2>&1)" \
     $'kind=lane\ncard=537\nowner='"${FLEET_SCRATCH_OWNER:-pv}"
 
 # --- 1. the vendoring header on every lib file --------------------------------
