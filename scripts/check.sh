@@ -158,8 +158,8 @@ step_4() {
     bash -- "${REPO_ROOT}/scripts/w4-closing-line-test.sh" || fail_step 4
     bash -- "${REPO_ROOT}/scripts/bash-dashdash-scan.sh" "${REPO_ROOT}" || fail_step 4
     bash -- "${REPO_ROOT}/scripts/bash-dashdash-scan-test.sh" || fail_step 4
-    # The prose names the routes; the mutant tables are test data; test.sh's git-as shim (card 759) and judge.sh's two
-    # read-only mirror git lines drop HOME on purpose, each skipped by its sha256. decision: judge-mirror-git-lines-skipped
+    # The prose names the routes; the mutant tables are test data; test.sh's git-as shim (card 759) drops HOME and judge.sh's two
+    # read-only mirror git lines restore root's HOME after env -i, each skipped by its sha256. decision: judge-mirror-git-lines-skipped
     HOOK_BYPASS_GIT="${GIT}" bash -- "${REPO_ROOT}/scripts/hook-bypass-scan.sh" "${REPO_ROOT}" CHANGELOG.md ENGINEERING-STANDARDS.md ROLLOUT.md \
         scripts/gate-run-mutants.txt scripts/gate-run-lib-run-mutants.txt scripts/hook-bypass-scan-mutants.txt \
         scripts/deploy-lib-judge-mutants.txt \
