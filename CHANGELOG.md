@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-01 — T9's check runs its awk programs from files (deploy-lib VERSION 2026-12-01.1; the standard is unchanged and VERSION is not bumped)
+## 2026-12-01 — T9's check runs its awk programs from files (deploy-lib VERSION 2026-12-01.3; the standard is unchanged and VERSION is not bumped)
 **Card 1519.** `scripts/gate-image-tags.sh` keeps its seven awk programs in `scripts/gate-image-tags.d/`, one
 file each, and runs each as `awk -f /srv/engineering-standards/scripts/gate-image-tags.d/<name>.awk`, written out,
 because the production root-exec guard judges the words as written. A missing or empty program file is refused
@@ -11,6 +11,8 @@ and 88 run the check in place and are skipped, saying so, unless the central `.d
 **Merge with card 1400 (#105).** The merge carried #105's pull-check awk (`pullnote`, `upbuilds`, the `nopull`
 records and the dated refusal) into `gate-image-tags.d/read-gate-sets.awk` and `judge-records.awk`; the date
 check stays in `gate-image-tags.sh`. The awk-file case is renumbered 107. VERSION rose to 2026-12-01.1, above both.
+**Merge with card 1492 (#106).** The lib bodies are main's plus this branch's test.sh change; VERSION
+rose to 2026-12-01.3, above main's 2026-12-01.2, and every header is re-stamped for it.
 #105's mutant table is split by target: `gate-image-tags-pull-mutants.txt` (the shell rows),
 `gate-image-tags-pull-mutants-reader.txt` and `gate-image-tags-pull-mutants-judge.txt`, each with its own usage line.
 
@@ -18,6 +20,18 @@ check stays in `gate-image-tags.sh`. The awk-file case is renumbered 107. VERSIO
 **Card 1518 option B.** `scripts/lib/deploy/test.sh` now makes its work dir under `DEPLOY_LIB_TEST_TMP`, default
 `/srv/worker-scratch`, so a gate can point it elsewhere. The lib's own files are unchanged; every header is
 re-stamped for 2026-11-30 so one lib version names one tree.
+
+## 2026-11-30 — deploy lib: deploy-on-merge's judge is one lib function (deploy lib 2026-12-01.2)
+**Card 1492** (advisor ruling, 2026-11-30). `scripts/lib/deploy/judge.sh` holds `judge_main`, lifted from the
+eleven apps' copies with health-tracker's three extra checks (MIRROR DISAGREES, a clock that reads whole
+seconds, MAIN MOVED), and `judge_rows`, the rows the head owes, read after the app's classify. Every app value
+is an input, and every refusal names the same route, `fleet-deploy <app> <PR#> by the runbook`. No app sources
+it yet; each switches in its own round. `judge-test.sh` holds it, and `scripts/deploy-lib-judge-mutants.txt`
+is its T5 table. Decision: `deploy-judge-is-one-lib-function`.
+**Merge with card 1400 (#105).** The lib bodies are main's; VERSION rose to 2026-12-01.2, above main's
+2026-11-28 and above 2026-12-01.1 on #108's branch, and every header is re-stamped for it.
+**Card 1542.** The hook-bypass scan in `check.sh` skips judge.sh's two read-only mirror git lines by their sha256,
+as it skips test.sh's shim line, and the judge mutant table whole (decision: judge-mirror-git-lines-skipped).
 
 ## 2026-11-28 — deploy builds pull their base (deploy-lib VERSION 2026-11-28; the standard is unchanged and VERSION is not bumped)
 **Card 1400.** The same `php:8.5.12-fpm-alpine` tag had two digests on two boxes, and the cached one carried a
