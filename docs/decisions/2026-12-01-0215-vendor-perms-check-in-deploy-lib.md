@@ -6,4 +6,6 @@ The check is unchanged and still POSIX sh for bash and busybox ash; the gate's s
 
 Each app's `deploy_lib_ready` lives in that app's `scripts/lib/gate/deploy-lib.sh`, not here, and this repo holds no template of it. An app whose deploy runs the check names `scripts/lib/deploy/vendor-perms-check.sh` among the files that must be present and non-empty, so a lib that lacks it fails before the deploy starts rather than at the step that needs it.
 
+App gates still read the old literal path, `/srv/engineering-standards/scripts/vendor-perms-check.sh`, some of them as `sh -s` on stdin, so the old path stays as a tracked relative symlink to `lib/deploy/vendor-perms-check.sh`, never a wrapper, and those gates keep getting the real file's content. Each app re-points to `scripts/lib/deploy/vendor-perms-check.sh` in its own pull request, and the symlink is removed after the last one lands. This decision supersedes the sentence in decision vendor-is-never-world-writable that has apps read the check by literal path from `/srv/engineering-standards/scripts/`.
+
 The lib's VERSION rises to 2026-12-01.1 and every stamped header moves with it, so one version names one tree (decision: deploy-lib-version-names-one-tree).

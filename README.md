@@ -50,7 +50,8 @@ W7's two fixture suites and gate-run's planted attacks, are the dearest: 39s and
 passes only on `world-writable paths under vendor/: 0 of N` with N above 1, names the first five hits,
 and refuses a symlinked vendor/, a missing `autoload.php` and a `find` that fails. It sits in the deploy
 lib so a deploy, which exports only `deploy.sh` and `scripts/lib/deploy/`, can run it; each app's
-`deploy_lib_ready` should name it (decision: vendor-perms-check-in-deploy-lib).
+`deploy_lib_ready` should name it (decision: vendor-perms-check-in-deploy-lib). The old path,
+`scripts/vendor-perms-check.sh`, is a symlink to it until every app gate has re-pointed.
 `scripts/dockerfile-unzip-check.sh [--stages N] <Dockerfile>` fails each stage whose last apk change
 comes after its last removal of `/usr/bin/unzip`, a Dockerfile where no stage changes apk packages,
 and, with `--stages N`, any count of such stages but N. It is run from this checkout against an app's
@@ -133,8 +134,8 @@ after-deploy worktree reaper), `compose.sh` (root's compose, from `fleet-deploy`
 `literal.sh` (a gate's literal guard, below), `ownership.sh` (root's ownership repair, which follows
 no link, and the gate's root-owned check), `config-cache.sh` (Laravel's cached config made owner-only after a
 `config:cache`, and its check), `base.sh` (a gate's `--base` vetting, held by `base-test.sh`) and
-`vendor-perms-check.sh` (the vendor/ permissions check, above). Nothing vendors them: a
-project's gate and deploy source the one copy on the box, `/srv/engineering-standards/scripts/lib/deploy`, through the `DEPLOY_LIB`
+`vendor-perms-check.sh` (the vendor/ permissions check, above, which is run, never sourced). Nothing vendors them: a
+project's gate and deploy source or run the one copy on the box, `/srv/engineering-standards/scripts/lib/deploy`, through the `DEPLOY_LIB`
 pin in its own `scripts/lib/gate/deploy-lib.sh` (decision: t9-follows-the-deploy-lib). An app gate that shellchecks the lib must hand it
 every `deploy/*.sh`, or pass `--external-sources`; gate step 2 here checks only that the `source=` paths resolve. Four of root's reads in the app tree go through the app user:
 `deploy_head_file` and the pre-build tracked-file check through `git-as`, `deploy_app_env_value` and

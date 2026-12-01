@@ -5,7 +5,10 @@
 so a deploy, which `fleet-deploy` exports with only `deploy.sh` and `scripts/lib/deploy/`, can run the check (card 1329).
 The check itself is unchanged; gate step 3 runs the test from the new path and step 2 now shellchecks both. Every
 stamped lib header is re-stamped for 2026-12-01.1 so one lib version names one tree. Each app's `deploy_lib_ready`
-should name the new file. Why: `docs/decisions/`, vendor-perms-check-in-deploy-lib.
+should name the new file. The old path stays as a symlink so app gates keep working; each app re-points to
+`scripts/lib/deploy/vendor-perms-check.sh` in its own PR, and the symlink is removed after the last one lands. The
+new decision supersedes the literal-path-from-`/srv/engineering-standards/scripts/` sentence in decision
+vendor-is-never-world-writable. Why: `docs/decisions/`, vendor-perms-check-in-deploy-lib.
 
 ## 2026-11-30 — the deploy lib test runs by named section and in a throwaway container (deploy-lib VERSION 2026-11-30.1; the standard is unchanged and VERSION is not bumped)
 **Card 1518.** `scripts/lib/deploy/test.sh` takes section names (`--list` prints them) and `--container`, which runs
