@@ -1,7 +1,7 @@
 # T5 guard-deletion mutants for gate-image-tags.d/read-gate-sets.awk's pull NOTE (card 1400), for scripts/guard-mutants.sh.
 # Run from the repo root. guard-mutants refuses a target with no final newline, and the .awk file keeps its bytes,
 # so the line copies it into a new temp dir, adds one newline to the copy, and mutates the copy:
-#   D="$(mktemp -d)" && cp scripts/gate-image-tags.d/read-gate-sets.awk "$D"/ && printf '\n' >>"$D"/read-gate-sets.awk && IMAGE_TAGS_TEST=$PWD/scripts/gate-image-tags-test.sh bash scripts/guard-mutants.sh "$D"/read-gate-sets.awk scripts/gate-image-tags-pull-mutants-reader.txt
+#   D="$(mktemp -d)" && cp scripts/gate-image-tags.d/read-gate-sets.awk "$D"/ && printf '\n' >>"$D"/read-gate-sets.awk && IMAGE_TAGS_TEST=$PWD/scripts/gate-image-tags-test.sh bash scripts/guard-mutants.sh "$D"/read-gate-sets.awk scripts/gate-image-tags-pull-mutants-reader.txt; rm -rf -- "${D:?}"
 # Each case copies scripts/, puts the mutant in as the .d file, and runs cases 89-106 alone; a line that opens
 # or closes a block is replaced, not deleted.
 pull-note-record@@cp -r -- "$(dirname -- "$IMAGE_TAGS_TEST")" scripts && cp -- "$MUTANT_TARGET" scripts/gate-image-tags.d/read-gate-sets.awk && GATE_IMAGE_TAGS_ONLY=pull bash -- scripts/gate-image-tags-test.sh@@            if (!pulls) out(sprintf("nopull\t%s\t%d\t%s\n", script, CURLN, why), 0)@@
