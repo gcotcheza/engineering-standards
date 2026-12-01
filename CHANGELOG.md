@@ -7,6 +7,8 @@ re-stamped for 2026-12-01.1 so one lib version names one tree.
 **Merge with card 1400 (#105).** The merge carried #105's pull-check awk (`pullnote`, `upbuilds`, the `nopull`
 records and the dated refusal) into `gate-image-tags.d/read-gate-sets.awk` and `judge-records.awk`; the date
 check stays in `gate-image-tags.sh`. The awk-file case is renumbered 107. VERSION rose to 2026-12-01.1, above both.
+#105's mutant table is split by target: `gate-image-tags-pull-mutants.txt` (the shell rows),
+`gate-image-tags-pull-mutants-reader.txt` and `gate-image-tags-pull-mutants-judge.txt`, each with its own usage line.
 
 ## 2026-11-28 — deploy builds pull their base (deploy-lib VERSION 2026-11-28; the standard is unchanged and VERSION is not bumped)
 **Card 1400.** The same `php:8.5.12-fpm-alpine` tag had two digests on two boxes, and the cached one carried a
