@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-30 — deploy lib: deploy-on-merge's judge is one lib function (deploy lib 2026-12-01.2)
+**Card 1492** (advisor ruling, 2026-11-30). `scripts/lib/deploy/judge.sh` holds `judge_main`, lifted from the
+eleven apps' copies with health-tracker's three extra checks (MIRROR DISAGREES, a clock that reads whole
+seconds, MAIN MOVED), and `judge_rows`, the rows the head owes, read after the app's classify. Every app value
+is an input, and every refusal names the same route, `fleet-deploy <app> <PR#> by the runbook`. No app sources
+it yet; each switches in its own round. `judge-test.sh` holds it, and `scripts/deploy-lib-judge-mutants.txt`
+is its T5 table. Decision: `deploy-judge-is-one-lib-function`.
+**Merge with card 1400 (#105).** The lib bodies are main's; VERSION rose to 2026-12-01.2, above main's
+2026-11-28 and above 2026-12-01.1 on #108's branch, and every header is re-stamped for it.
+**Card 1542.** The hook-bypass scan in `check.sh` skips judge.sh's two read-only mirror git lines by their sha256,
+as it skips test.sh's shim line, and the judge mutant table whole (decision: judge-mirror-git-lines-skipped).
+
 ## 2026-11-28 — deploy builds pull their base (deploy-lib VERSION 2026-11-28; the standard is unchanged and VERSION is not bumped)
 **Card 1400.** The same `php:8.5.12-fpm-alpine` tag had two digests on two boxes, and the cached one carried a
 CRITICAL and a HIGH a fresh pull did not. `deploy_compose` now gives every build a fresh base, through one helper,
