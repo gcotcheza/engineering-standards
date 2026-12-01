@@ -3080,6 +3080,10 @@ OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" bash -- "${SCRIPT_DIR}/compose-test.sh" 2>&1)
 RC=$?
 contains 'compose-test.sh passes as root' "${OUT}" 'compose-test: all checks passed'
 equals 'compose-test.sh exits' "${RC}" 0
+OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" bash -- "${SCRIPT_DIR}/compose-pull-test.sh" 2>&1)"
+RC=$?
+contains 'compose-pull-test.sh passes as root' "${OUT}" 'compose-pull-test: all checks passed'
+equals 'compose-pull-test.sh exits' "${RC}" 0
 
 # --- 8b. root's ownership repair (card 363): its own suite, which the red proofs also run as nobody ---
 OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/ownership-test.sh" 2>&1)"

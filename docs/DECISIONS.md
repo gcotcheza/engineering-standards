@@ -2546,3 +2546,59 @@ S8 now carries the exception. A truly urgent fix is a hole a stranger can reach 
 A fix rides for at most 3 days, counted from the day its finding is first seen (the dep-audit row); past that it splits out as its own PR. A dev-only advisory is never truly urgent unless Ghie calls it so: it rides as PRIO, and its 3 days still count. The advisor and personal-vps ruled this on 2026-11-28 under Ghie's "you as project manager rule it out", so a fix cannot wait indefinitely for a round that never closes.
 
 What did not change: the same-day start, the full-severity audit on a finding, the W2 order, and W3's dependabot merges, which are their own PRs by nature. The audit-row check now counts any open PR carrying the fix, a round PR included.
+
+### deploy-builds-pull-their-base
+
+*2026-11-28 — Deploy builds pull their base*
+
+On 2026-11-28 the same `php:8.5.12-fpm-alpine` tag had two digests on two boxes: the cached base
+(alpine 3.24.3) still carried a CRITICAL and a HIGH that a fresh pull (3.24.4) did not. A deploy that
+builds on whatever base the box has cached can ship holes upstream has already fixed, while the gate,
+built elsewhere, looked clean (card 1400).
+
+`deploy_compose_pull_args` in `compose.sh` is the one place this is decided. A `build` reaches docker
+as `build --pull`. An `up`, `run` or `create` with `--build` first runs `build --pull` with the same
+global options (profiles) and the same services, then the caller's call unchanged: `up --pull` only
+sets the pull policy for images (`--pull string   Pull image before running ("always"|"missing"|"never")`
+in `docker compose up --help`), while `build --pull` is the flag that pulls the FROM base ("Always
+attempt to pull a newer version of the image"). For `run`, only the first word after the options is a
+service; the rest is its command. App `deploy.sh` lines do not change, so a gate that reads their text
+(scribly's) still matches.
+
+The lib adds the pull and never refuses a call without one: a refusal would turn ten deploys red for a
+line they cannot see. It leaves a `build` alone when the caller already names `--pull` in any form
+(reflection's `build --pull`, an explicit `--pull=false`), so a pull is never doubled and a caller's
+stated policy is never overridden. On `up`, `run` or `create --build` only `--pull never` (or
+`--pull=never`) opts out of the pre-build: any other value there (`always`, `missing`, `build`) sets
+the image policy and pulls no base, so it must not skip the `build --pull`. It also leaves alone a deploy with `--gated-by-hand`
+(`BY_HAND=1`): the rescue route must work while the registry is down. Every app calls
+`$DEPLOY_COMPOSE` directly, so `deploy_compose_init` bakes the route into that command as compose.sh's
+`run-by-hand` mode; an inherited `DEPLOY_COMPOSE_BY_HAND` cannot skip the pull of a gated deploy.
+
+What stays open. An implicit build (an `up`, `run` or `create` without `--build` of a service whose
+image is missing) is compose's own and does not pull; covering it would mean pre-building every
+`up`, which changes what a plain `up` does. A rollback in an app runbook does not go through
+`BY_HAND`, so it needs its own route there. The pull happens at build time, after the deploy's
+fast-forward, so a registry outage fails a deploy that has already landed; pulling the bases named by
+the exported `buildcheck/` Dockerfiles before the fast-forward is the fix, and it needs a call in each
+app's `deploy.sh`. Each app runs its own vendored copy of this lib, exported by fleet-deploy from the
+app's `scripts/`, so the change reaches a deploy only once that app re-vendors it. orbit's `deploy.sh`
+(line 410 on 2026-11-30) calls `build --pull=false`, a stated policy this lib leaves alone, so orbit
+never builds on a fresh base and nothing flags it; orbit card 1504 owns that line.
+
+The gate half. `scripts/gate-image-tags.sh` already reads each gate script's compose calls and their
+subcommands, so it is where a gate is told. A `build`, an `up`, `run` or `create` with `--build`, or a
+raw `docker build` / `docker buildx build` that names no `--pull` prints `NOTE: <root>: <file>:<line>
+builds without --pull`. Only a `build --pull` pulls a base, so on a `build` or raw `build`/`buildx
+build` only a bare `--pull` or `--pull=true` counts, and the last `--pull` wins; any other value (`false`,
+`never`, `1`) says it chose not to pull, and a variable as its value, or among the words, says the check
+could not tell. An `up`, `run` or `create --build` is always noted, whatever its `--pull`, because that
+flag is the image policy and never pulls the FROM base: a gate pulls with `build --pull` and then drops
+`--build`. `--build` is looked for among the options only, skipping the value of an option that takes
+one; a `run` stops at its first service word, since the words after it are the command.
+The count is the summary's `builds without pull: N`. Before `PULL_REFUSE_FROM` (2026-12-12) these are
+NOTEs and the exit code is unchanged; from that UTC day each one is `FAIL <root>: …`, the summary adds
+`gate-image-tags: N gate build(s) do not pull their base` and the check exits 1. The day is `date -u
++%F`, or `GATE_IMAGE_TAGS_TODAY` for the tests; a value that is not YYYY-MM-DD exits 2. A
+`docker run` of a pinned tool image builds nothing and is never judged; an implicit build is out of
+scope here as it is in the lib.

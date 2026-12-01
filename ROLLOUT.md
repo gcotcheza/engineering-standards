@@ -282,3 +282,14 @@ branch's check against fresh clones of each app's GitHub main.
 | Open work | What is missing | Owner |
 |---|---|---|
 | a blocked item with no peer diagnosis asked within the hour is flagged by itself | W12 is checked by the daily review reading the journals; nothing yet matches a blocked item to a peer message sent in the same hour. | personal-vps |
+
+## Card 1400: gates pull their base
+
+`scripts/gate-image-tags.sh` prints a NOTE for every gate build that does not pull a fresh base, counts
+them as `builds without pull: N`, and from `PULL_REFUSE_FROM` (2026-12-12, UTC) fails on them instead.
+On 2026-11-28 none of the gates of 11 projects pulled its base when it built. Decision:
+deploy-builds-pull-their-base.
+
+| Open work | What is missing | Owner |
+|---|---|---|
+| Every gate pulls its base before 2026-12-12 | The dated switch is built: from that day a gate build without `build --pull` fails `gate-image-tags.sh`, and so does any `up`/`run`/`create --build`. Each project adds `--pull` to its gate builds and drops `--build` from the calls after them before then. | each project (its gate) |
