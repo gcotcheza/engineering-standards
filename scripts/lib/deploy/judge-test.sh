@@ -18,7 +18,8 @@ BIN="${WORK}/bin" W="${WORK}/w"
 FPR=968479A1AFF927E37D1A566BB5690EEEBB952194
 MERGED_TS=1790000000
 ROUTE='fleet-deploy fixture <PR#> by the runbook'
-mkdir -p "${BIN}" "${WORK}/no-e2e" || exit 1
+mkdir -p "${BIN}" "${WORK}/no-e2e" "${WORK}/lib" || exit 1
+cp "${LIB_DIR}/summary.sh" "${LIB_DIR}/ledger.sh" "${LIB_DIR}/judge.sh" "${WORK}/lib/" || exit 1
 
 # The mirror's git runs under env -i, so it finds its case from -C <case>/mirror.git and reads the case's cue files.
 cat >"${BIN}/mirror-git" <<'SH'
@@ -122,7 +123,7 @@ judge() {
         DEPLOY_GIT_AS="${BIN}/git-as" DEPLOY_GITHUB_E2E_DIR="${WORK}/no-e2e" BY_HAND="${BY_HAND:-0}" PR='' CASE_DIR="${CASE}" \
         ${GIT_TIMEOUT:+DEPLOY_GIT_TIMEOUT=${GIT_TIMEOUT}} \
         bash -c '. "$1/summary.sh" && . "$1/ledger.sh" && . "$1/judge.sh" || exit 9; '"${PRE:-}"'
-            judge_main; printf "PINNED %s %s %s\n" "$MERGE_SHA" "$HEAD_SHA" "$PR"; '"${1:-}" _ "${LIB_DIR}" 3>>"${WORK}/summary" 2>&1)
+            judge_main; printf "PINNED %s %s %s\n" "$MERGE_SHA" "$HEAD_SHA" "$PR"; '"${1:-}" _ "${WORK}/lib" 3>>"${WORK}/summary" 2>&1)
     RC=$?
     PRE='' BY_HAND='' GIT_TIMEOUT=''
 }

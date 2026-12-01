@@ -3108,6 +3108,14 @@ OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/judge
 RC=$?
 contains 'judge-test.sh passes' "${OUT}" 'judge-test: all checks passed'
 equals 'judge-test.sh exits' "${RC}" 0
+# The gate's step 11 runs this suite from a lib copy the app owns; judge-test sources root-owned copies of it.
+chmod 711 "${WORK}" && mkdir -p "${WORK}/judge-app-owned" && chmod 1777 "${WORK}/judge-app-owned"
+runuser -u nobody -- cp -r "${LIB_DIR}" "${WORK}/judge-app-owned/deploy"
+equals 'the app-owned lib copy is owned by' "$(stat -c %U "${WORK}/judge-app-owned/deploy/summary.sh")" nobody
+OUT="$(DEPLOY_LIB_DIR="${WORK}/judge-app-owned/deploy" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/judge-test.sh" 2>&1)"
+RC=$?
+contains 'judge-test.sh passes on an app-owned lib copy' "${OUT}" 'judge-test: all checks passed'
+equals 'judge-test.sh on an app-owned lib copy exits' "${RC}" 0
 
 # --- 9. a gate's literal: written once at column 0, read only as ${NAME} after (card 318) ----
 LIT_VALUE=/srv/engineering-standards/scripts/lib/deploy/test.sh
