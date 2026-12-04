@@ -61,9 +61,9 @@ if root_only_case 'swap: ownership as root'; then
     equals 'swap: the files outside stay root'\''s' "$(owners "${OUTSIDE}/f" "${OUTSIDE}/g")" 'root root'
 fi
 
-ofx caller-path; O_PATH="${SCRIPT_DIR}/test-bin/chown-never:/usr/bin:/bin"
+ofx caller-path; O_PATH=".:${SCRIPT_DIR}/test-bin/chown-never:/usr/bin:/bin"
 orun "${OROOT}" "${TO}"
-contains 'path: a caller PATH whose first chown must never run still hands over (find runs on DEPLOY_EXEC_PATH)' "${OUT}" 'RC=0'
+contains 'path: a caller PATH of ., then a chown that must never run, still hands over (find runs on DEPLOY_EXEC_PATH)' "${OUT}" 'RC=0'
 contains 'path: and the files are named' "${LOG}" "|${OROOT}/a/sub/f"
 
 ofx skip
