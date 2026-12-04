@@ -31,7 +31,7 @@ under_driver_lock() {
     holder="$(tr '\0' '\n' <"/proc/${PPID}/cmdline" 2>/dev/null)"
     [ "$(readlink -- "/proc/${PPID}/exe")" = /usr/bin/flock ] && grep -qxF -- "${DRIVER_LOCK}" <<<"${holder}" && return 0
     printf 'waiting up to an hour for %s: one root run of the deploy-lib tests at a time\n' "${DRIVER_LOCK}" >&2
-    exec flock -o -w 3600 "${DRIVER_LOCK}" bash -- "$@"
+    exec /usr/bin/flock -o -w 3600 "${DRIVER_LOCK}" bash -- "$@"
 }
 # copy_driver <dir> <mode>: the committed driver and the libs beside this file, each write after a root_dir check.
 # Never from LIB_DIR: it may be a copy a uid-65534 process can edit at any moment.
@@ -76,3 +76,12 @@ src_case() {
     rm -rf -- "/srv/deploy-test/es-src-cases/$1" || exit 1
     root_dir "/srv/deploy-test/es-src-cases/$1" 755 || exit 1
 }
+# as_nobody <command>…: run as uid 65534 with an empty environment, and ended after 60 s, so nothing a uid-65534
+# process plants (a FIFO) holds root, or the driver lock, for longer.
+as_nobody() { /usr/bin/timeout 60 /usr/bin/setpriv --reuid=65534 --regid=65534 --clear-groups /usr/bin/env -i PATH=/usr/bin:/bin "$@"; }
+# swap_in <path> <dir>: as nobody, <path> becomes a link to root's canary <dir>, where a root write through <path>
+# would land; swap_out <path> puts it back (decision: root-writes-before-the-hand-over).
+swap_in() { as_nobody mv -- "$1" "$1.real" && as_nobody ln -s -- "$2" "$1"; }
+swap_out() { as_nobody rm -- "$1" && as_nobody mv -- "$1.real" "$1"; }
+canary_dir() { mkdir -p -m 755 -- "$1/$(dirname -- "$2")" && printf 'canary\n' >"$1/$2" && chown root:nogroup -- "$1/$2" && chmod 640 -- "$1/$2"; }
+canary() { find "$1" -printf '%P %u:%g %m\n' | sort; find "$1" -type f -exec cat -- {} +; }

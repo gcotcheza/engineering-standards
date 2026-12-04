@@ -2310,17 +2310,12 @@ chmod 711 "${WORK}" "${CASE}"
 chown -R nobody:nogroup "${BUILD}"
 # Deepest first, so no chown goes through a directory nobody owns; root.js and private/ stay root's.
 for b in "${BUILD_ROOT_FILE}" "${BUILD_PRIVATE}"; do chown -h nobody:nogroup "${b}/assets/app.js" "${b}/manifest.json" "${b}/assets" "${b}"; done
-# After the hand-over every write into the build runs as nobody; swap_in and swap_out make the window a root write
-# would land in, root's canary (decision: root-writes-before-the-hand-over).
-as_nobody() { setpriv --reuid=65534 --regid=65534 --clear-groups env -i PATH=/usr/bin:/bin "$@"; }
-swap_in() { as_nobody mv -- "$1" "$1.real" && as_nobody ln -s -- "$2" "$1"; }
-swap_out() { as_nobody rm -- "$1" && as_nobody mv -- "$1.real" "$1"; }
-canary_dir() { mkdir -p -m 755 -- "$1/$(dirname -- "$2")" && printf 'canary\n' >"$1/$2" && chown root:nogroup -- "$1/$2" && chmod 640 -- "$1/$2"; }
-canary() { find "$1" -printf '%P %u:%g %m\n' | sort; find "$1" -type f -exec cat -- {} +; }
+# After the hand-over every write into the build runs as nobody; the swap window (driver-copy.sh) shows a root write
+# as a change to root's canary (decision: root-writes-before-the-hand-over).
 build_plant() { as_nobody ln -s -- "${CASE}/root-only" "${BUILD}/assets/planted.js"; }
 build_append() { as_nobody sh -c 'printf "changed\n" >>"$1"' _ "${BUILD}/assets/app.js"; }
 canary_dir "${WORK}/canary-build" app.js; CANARY_BEFORE="$(canary "${WORK}/canary-build")"
-swap_in "${BUILD}/assets" "${WORK}/canary-build"
+swap_in "${BUILD}/assets" "${WORK}/canary-build" || fail 'build hash: the swap happened'
 build_plant 2>/dev/null
 build_append 2>/dev/null
 swap_out "${BUILD}/assets"
