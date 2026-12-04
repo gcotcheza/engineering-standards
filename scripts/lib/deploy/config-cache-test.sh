@@ -14,24 +14,39 @@ root_only_case() { [ "$(id -u)" = 0 ] || { printf 'skip %s (root only)\n' "$1"; 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/config-cache-test.XXXXXXXX")" || { printf 'cannot make a work directory\n' >&2; exit 1; }
 trap 'rm -rf "${WORK}"' EXIT
 WORK="$(cd -P -- "${WORK}" && pwd)" && chmod 755 "${WORK}" || exit 1
+# shellcheck source-path=SCRIPTDIR source=driver-copy.sh
+. "${SCRIPT_DIR}/driver-copy.sh"
+nstub=0
 
-# app NAME MODE: a tree whose cached config has MODE ("" for no cache), owned by nobody when root builds it.
-app() {
+# make_app NAME MODE: a tree whose cached config has MODE ("" for no cache), all root's until hand_over.
+make_app() {
     APP="${WORK}/$1"
-    mkdir -p "${APP}/bootstrap/cache" "${APP}/bin"
+    mkdir -p "${APP}/bootstrap/cache"
     [ -z "$2" ] || { printf '<?php return [];\n' >"${APP}/bootstrap/cache/config.php"; chmod "$2" "${APP}/bootstrap/cache/config.php"; }
-    [ "$(id -u)" != 0 ] || chown -R nobody:nogroup "${APP}"
 }
-mode() { stat -c %a -- "$1"; }
+# hand_over [OWNER [CACHE_OWNER]]: as root, one chown -h per path, deepest first, APP to OWNER (nobody:nogroup) and
+# its cached config to CACHE_OWNER (OWNER); root writes nothing in APP afterwards (decision: root-writes-before-the-hand-over).
+hand_over() {
+    [ "$(id -u)" = 0 ] || return 0
+    if [ ! -L "${APP}/bootstrap/cache" ] && { [ -L "${APP}/bootstrap/cache/config.php" ] || [ -e "${APP}/bootstrap/cache/config.php" ]; }; then
+        chown -h "${2:-${1:-nobody:nogroup}}" -- "${APP}/bootstrap/cache/config.php" || exit 1
+    fi
+    chown -h "${1:-nobody:nogroup}" -- "${APP}/bootstrap/cache" "${APP}/bootstrap" "${APP}" || exit 1
+}
+app() { make_app "$1" "$2"; hand_over "${@:3}"; }
+# mode PATH: read as nobody when root, so root resolves nothing through a handed-over tree.
+mode() { if [ "$(id -u)" = 0 ]; then as_nobody /usr/bin/stat -c %a -- "$1"; else stat -c %a -- "$1"; fi; }
 run() {  # run FUNCTION ARGS…: OUT holds its output and RC= line
     OUT="$(env -i PATH=/usr/bin:/bin DEPLOY_EXEC_PATH="${EXEC_PATH:-}" \
         bash -c '. "$1"; shift; "$@"; printf "RC=%s\n" "$?"' _ "${LIB_DIR}/config-cache.sh" "$@" 2>&1)"
     EXEC_PATH=''
 }
-stub() {  # stub COMMAND BODY: a COMMAND in ${APP}/bin that runs BODY
-    printf '#!/bin/bash\n%s\n' "$2" >"${APP}/bin/$1"
-    /bin/chmod 0755 "${APP}/bin/$1"
-    EXEC_PATH="${APP}/bin:/usr/bin:/bin"
+stub() {  # stub COMMAND BODY: a COMMAND that runs BODY, in a root directory of its own under WORK, never in an app tree
+    STUB_DIR="${WORK}/stubs/$((nstub += 1))"
+    mkdir -p -m 755 -- "${STUB_DIR}" || exit 1
+    printf '#!/bin/bash\n%s\n' "$2" >"${STUB_DIR}/$1"
+    /bin/chmod 0755 "${STUB_DIR}/$1"
+    EXEC_PATH="${STUB_DIR}:/usr/bin:/bin"
 }
 
 # --- the VERIFY -----------------------------------------------------------------
@@ -49,19 +64,22 @@ for m in 644 640 604 755 620 602; do
     contains "check: a $m cache is refused, its mode named" "${OUT}" "REFUSED: config_cache_check: ${APP}/bootstrap/cache/config.php is $m: group or others"
     contains "check: a $m cache exits 1" "${OUT}" 'RC=1'
 done
-app linkfile ''
 app linktarget 644
-ln -s "${WORK}/linktarget/bootstrap/cache/config.php" "${WORK}/linkfile/bootstrap/cache/config.php"
+make_app linkfile ''
+ln -s "${WORK}/linktarget/bootstrap/cache/config.php" "${APP}/bootstrap/cache/config.php"
+hand_over
 run config_cache_check "${WORK}/linkfile"
 contains 'check: a cache that is a link is refused' "${OUT}" "REFUSED: config_cache_check: ${WORK}/linkfile/bootstrap/cache/config.php is not a plain file"
 contains 'check: a cache that is a link exits 1' "${OUT}" 'RC=1'
-app linkdir ''
-rm -r "${WORK}/linkdir/bootstrap/cache"
-ln -s "${WORK}/linktarget/bootstrap/cache" "${WORK}/linkdir/bootstrap/cache"
+make_app linkdir ''
+rm -r "${APP}/bootstrap/cache"
+ln -s "${WORK}/linktarget/bootstrap/cache" "${APP}/bootstrap/cache"
+hand_over
 run config_cache_check "${WORK}/linkdir"
 contains 'check: a cache reached through a linked directory is refused' "${OUT}" "REFUSED: config_cache_check: ${WORK}/linkdir/bootstrap/cache/config.php is not a plain file"
-app dirnamed ''
+make_app dirnamed ''
 mkdir "${APP}/bootstrap/cache/config.php"
+hand_over
 run config_cache_check "${APP}"
 contains 'check: a directory named config.php is refused' "${OUT}" "REFUSED: config_cache_check: ${APP}/bootstrap/cache/config.php is not a plain file"
 ln -s "${WORK}/ok600" "${WORK}/treelink"
@@ -101,15 +119,27 @@ contains 'private: a failing chmod is refused' "${OUT}" "REFUSED: config_cache_p
 contains 'private: a failing chmod exits 1' "${OUT}" 'RC=1'
 if root_only_case 'private: chmod runs as the owner, never root'; then
     app asowner 644
-    stub chmod "id -u >\"${APP}/bin/who\"; exec /bin/chmod \"\$@\""
+    stub chmod 'printf "CHMOD-AS=%s\n" "$(id -u)" >&2; exec /bin/chmod "$@"'
     run config_cache_private "${APP}"
-    equals 'private: the uid chmod ran as' "$(cat "${APP}/bin/who" 2>&1)" "$(id -u nobody)"
+    contains 'private: the uid chmod ran as is the owner' "${OUT}" "CHMOD-AS=$(id -u nobody)"$'\n'
     equals 'private: as root, the cache mode afterwards' "$(mode "${APP}/bootstrap/cache/config.php")" 600
 fi
+if root_only_case 'private: a program planted where the stubs once lived never runs as root'; then
+    app planted 644
+    canary_dir "${WORK}/canary-stub" chmod; CANARY_BEFORE="$(canary "${WORK}/canary-stub")"
+    # Root's 0700 gate tree is out of nobody's reach, so the fake goes through a root 0755 copy under WORK.
+    install -D -m 755 -- "${SCRIPT_DIR}/test-bin/planted/stat" "${WORK}/planted-src/stat" || exit 1
+    as_nobody mkdir -- "${APP}/bin" && as_nobody install -m 755 -- "${WORK}/planted-src/stat" "${APP}/bin/stat" \
+        && as_nobody ln -s -- "${WORK}/canary-stub/chmod" "${APP}/bin/chmod" || fail 'planted: nobody planted its stat and its link'
+    stub chmod 'exec /bin/chmod "$@"'
+    run config_cache_private "${APP}"
+    contains 'planted: the cache is still made owner-only' "${OUT}" 'RC=0'
+    equals 'planted: no stub is written through a link nobody planted in the app tree' "$(canary "${WORK}/canary-stub")" "${CANARY_BEFORE}"
+    equals 'planted: and root never ran the stat nobody planted there' "$([ -e "${WORK}/planted-ran" ] && printf ran)" ''
+fi
 if root_only_case 'private: an owner uid with no host name'; then
-    app unnamed 644
     getent passwd 54321 >/dev/null && fail 'uid 54321 has a host name, so it cannot stand in for a container uid'
-    chown -R 54321:54321 "${APP}"
+    app unnamed 644 54321:54321
     run config_cache_private "${APP}"
     contains 'private: an unnamed owner uid is handled' "${OUT}" 'RC=0'
     equals 'private: the unnamed owner cache mode afterwards' "$(mode "${APP}/bootstrap/cache/config.php")" 600
@@ -120,33 +150,30 @@ run config_cache_private "${APP}"
 contains 'private: an owner that cannot be read is refused' "${OUT}" "REFUSED: config_cache_private: could not read who owns ${APP} and its cached config"
 contains 'private: an owner that cannot be read exits 1' "${OUT}" 'RC=1'
 if root_only_case 'private: a cache another uid owns is refused'; then
-    app otheruid 644
     getent passwd 54321 >/dev/null && fail 'uid 54321 has a host name, so it cannot stand in for another uid'
-    chown 54321:54321 "${APP}/bootstrap/cache/config.php"
+    app otheruid 644 nobody:nogroup 54321:54321
     run config_cache_private "${APP}"
     contains 'private: a cache another uid owns is refused, both uids named' "${OUT}" "REFUSED: config_cache_private: uid 54321 owns ${APP}/bootstrap/cache/config.php, not uid $(id -u nobody), who owns the app tree"
     equals 'private: the other uid cache keeps its mode' "$(mode "${APP}/bootstrap/cache/config.php")" 644
 fi
 if root_only_case 'private: a cache swapped for a link after the check never reaches its target'; then
-    app victim 644
-    chown -R 54322:54322 "${APP}"
+    app victim 644 54322:54322
     app swapped 644
-    stub stat "[ -e \"${APP}/bin/swapped\" ] || { : >\"${APP}/bin/swapped\"; mv \"${APP}/bootstrap/cache\" \"${APP}/bootstrap/cache.real\"; ln -s \"${WORK}/victim/bootstrap/cache\" \"${APP}/bootstrap/cache\"; }; exec /usr/bin/stat \"\$@\""
+    # The swap is the attacker's move, so it runs as nobody; the mark that it ran once is root's, under WORK.
+    stub stat "[ -e \"${WORK}/swapped-mark\" ] || { : >\"${WORK}/swapped-mark\"; /usr/bin/timeout 60 /usr/bin/setpriv --reuid=65534 --regid=65534 --clear-groups /bin/sh -c 'mv -- \"\$1/cache\" \"\$1/cache.real\" && ln -s -- \"\$2\" \"\$1/cache\"' _ \"${APP}/bootstrap\" \"${WORK}/victim/bootstrap/cache\"; }; exec /usr/bin/stat \"\$@\""
     run config_cache_private "${APP}"
     contains 'private: a swapped-in link is refused' "${OUT}" 'RC=1'
     contains 'private: and is refused for its owner' "${OUT}" 'REFUSED: config_cache_private: uid 54322 owns'
     equals "private: the swapped-in link's target keeps its mode" "$(mode "${WORK}/victim/bootstrap/cache/config.php")" 644
 fi
 if root_only_case 'private: a root-owned app tree is refused'; then
-    app roottree 644
-    chown root:root "${APP}"
+    app roottree 644 root:root nobody:nogroup
     run config_cache_private "${APP}"
     contains 'private: a root-owned app tree is refused, both uids named' "${OUT}" "not uid 0, who owns the app tree"
     equals 'private: the root-owned tree cache keeps its mode' "$(mode "${APP}/bootstrap/cache/config.php")" 644
 fi
 if root_only_case 'private: a root-owned cache is refused'; then
-    app rootowned 644
-    chown root:root "${APP}/bootstrap/cache/config.php"
+    app rootowned 644 nobody:nogroup root:root
     run config_cache_private "${APP}"
     contains 'private: a root-owned cache is refused, naming the writer' "${OUT}" 'root owns'
     equals 'private: the root-owned cache keeps its mode' "$(mode "${APP}/bootstrap/cache/config.php")" 644
