@@ -3021,6 +3021,7 @@ cleanup_fixture cleanup-filter-system
 WT_GIT_SEAM="${SCRIPT_DIR}/test-bin/filter-system/git"
 run_lib "${CLEAN_CALL}"
 contains 'a filter named only in the system config does not keep the tree' "${OUT}" 'worktrees removed 1 kept 0 (none)'
+equals 'and the filter read went through the filter-system git, so the fixture is live' "$(ran_or_not "${CASE}/filter-system-answered")" 'ran'
 
 # The shims exit 3 and print nothing: an error on stdout would be read as a found file,
 # which is the wrong reason reached by luck rather than the could-not-tell branch.
