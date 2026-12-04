@@ -102,10 +102,7 @@ equals 'matches sees a match on line 1 of a big output' "$( (matches x "${BIG}" 
 # root_dir <path> <mode>: made if absent; refused unless a real directory, owned by root, with that mode.
 root_dir() {
     [ -e "$1" ] || [ -L "$1" ] || mkdir -m "$2" -- "$1" || return 1
-    if [ -L "$1" ] || [ ! -d "$1" ] || [ "$(stat -c '%u %a' -- "$1")" != "0 $2" ]; then
-        printf 'REFUSED: %s is not a real directory owned by root with mode %s\n' "$1" "$2" >&2
-        return 1
-    fi
+    [ ! -L "$1" ] && [ -d "$1" ] && [ "$(stat -c '%u %a' -- "$1")" = "0 $2" ] || { printf 'REFUSED: %s is not a real directory owned by root with mode %s\n' "$1" "$2" >&2; return 1; }
 }
 DRIVER_LIBS='summary.sh resolve.sh ledger.sh preflight.sh cleanup.sh'
 # copy_driver <dir> <mode>: the committed driver and the libs under test, each write after a root_dir check.
@@ -130,6 +127,20 @@ root_dir /srv/deploy-test 755 || exit 1
 root_dir /srv/deploy-test/es-driver 700 || exit 1
 rm -f -- /srv/deploy-test/es-driver/driver /srv/deploy-test/es-driver/summary.sh /srv/deploy-test/es-driver/resolve.sh \
     /srv/deploy-test/es-driver/ledger.sh /srv/deploy-test/es-driver/preflight.sh /srv/deploy-test/es-driver/cleanup.sh
+copy_driver /srv/deploy-test/es-driver 700
+# The stat check and the cmp are guards: each refuses here, then the copy is made afresh.
+mkdir -m 755 -- "${WORK}/rd-mode" && ln -s -- "${WORK}/rd-mode" "${WORK}/rd-link"
+OUT="$(root_dir "${WORK}/rd-mode" 700 2>&1)"
+equals 'root_dir refuses a directory with another mode' "$?:${OUT}" "1:REFUSED: ${WORK}/rd-mode is not a real directory owned by root with mode 700"
+OUT="$(root_dir "${WORK}/rd-link" 755 2>&1)"
+equals 'root_dir refuses a link to a directory' "$?:${OUT}" "1:REFUSED: ${WORK}/rd-link is not a real directory owned by root with mode 755"
+printf '\n' >>/srv/deploy-test/es-driver/driver
+OUT="$( (same_as_committed /srv/deploy-test/es-driver) 2>&1)"
+equals 'a root copy of the driver that differs by one byte is refused' "$?:${OUT}" '1:REFUSED: /srv/deploy-test/es-driver/driver differs from test-bin/lib/driver'
+copy_driver /srv/deploy-test/es-driver 700
+printf '\n' >>/srv/deploy-test/es-driver/ledger.sh
+OUT="$( (same_as_committed /srv/deploy-test/es-driver) 2>&1)"
+equals 'a root copy of a lib that differs by one byte is refused' "$?:${OUT}" "1:REFUSED: /srv/deploy-test/es-driver/ledger.sh differs from ${LIB_DIR}/ledger.sh"
 copy_driver /srv/deploy-test/es-driver 700
 
 # A checkout on L, origin/main on the merge M of the pull request head H. Nothing
