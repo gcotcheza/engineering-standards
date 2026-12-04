@@ -17,13 +17,18 @@ absent() { case "$2" in *"$3"*) fail "$1 — [$3] is there and must not be:"$'\n
 equals() { if [ "$2" = "$3" ]; then pass "$1 is [$3]"; else fail "$1 is [$2], expected [$3]"; fi; }
 
 # give_nobody <path>…: one chown -h per path, deepest first. Each path lies inside es-src-cases, has no .. part
-# and sits in a directory root still owns, so none is reached through a directory nobody already owns.
+# and every directory from es-src-cases down to its parent is root's and no link, walked from the top, so none is
+# reached through a directory nobody already owns.
 give_nobody() {
-    local p
+    local p a rest
     for p; do
         case "${p}" in /srv/deploy-test/es-src-cases/*) ;; *) printf 'REFUSED: %s is outside es-src-cases\n' "${p}" >&2; exit 1 ;; esac
         case "${p}/" in */../*) printf 'REFUSED: %s has a .. part\n' "${p}" >&2; exit 1 ;; esac
-        [ "$(stat -c %u -- "${p%/*}" 2>/dev/null)" = 0 ] || { printf 'REFUSED: %s is in a directory root does not own\n' "${p}" >&2; exit 1; }
+        a=/srv/deploy-test/es-src-cases rest=${p#/srv/deploy-test/es-src-cases/}
+        while :; do
+            if [ -L "${a}" ] || [ "$(stat -c %u -- "${a}" 2>/dev/null)" != 0 ]; then printf 'REFUSED: %s is in a directory root does not own\n' "${p}" >&2; exit 1; fi
+            case "${rest}" in */*) a="${a}/${rest%%/*}" rest=${rest#*/} ;; *) break ;; esac
+        done
         chown -h nobody: -- "${p}" || exit 1
     done
 }
@@ -34,6 +39,7 @@ equals 'another root run cannot take /srv/deploy-test/es-driver.lock while src-t
 
 src_case src-app-owned
 root_dir /srv/deploy-test/es-src-cases/src-app-owned/app 755 || exit 1
+root_dir /srv/deploy-test/es-src-cases/src-app-owned/app/keep 755 || exit 1
 copy_driver /srv/deploy-test/es-src-cases/src-app-owned/app/lib 755
 same_as_committed /srv/deploy-test/es-src-cases/src-app-owned/app/lib
 OUT="$( (give_nobody /srv/deploy-test/es-src-cases-elsewhere) 2>&1)"
@@ -49,8 +55,10 @@ give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver /srv/depl
 OUT="$( (give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver) 2>&1)"
 equals 'give_nobody refuses a path in a directory nobody already owns' "$?:${OUT}" \
     '1:REFUSED: /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver is in a directory root does not own'
-same_as_committed /srv/deploy-test/es-src-cases/src-app-owned/app/lib
-OUT="$(setpriv --reuid=65534 --regid=65534 --clear-groups env -i PATH=/usr/bin:/bin bash -- /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver 2>&1)"
+OUT="$( (give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app/keep/missing) 2>&1)"
+equals 'give_nobody refuses a path whose parent is root'"'"'s but whose grandparent nobody owns' "$?:${OUT}" \
+    '1:REFUSED: /srv/deploy-test/es-src-cases/src-app-owned/app/keep/missing is in a directory root does not own'
+OUT="$(as_nobody bash -- /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver 2>&1)"
 RC=$?
 contains 'a copy the app user owns is refused' "${OUT}" \
     "REFUSED: /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver is not owned by root, ${REFUSAL}"
@@ -65,8 +73,7 @@ same_as_committed /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib
 give_nobody /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib/driver /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib/*.sh \
     /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib /srv/deploy-test/es-src-cases/src-old-command/root/scripts \
     /srv/deploy-test/es-src-cases/src-old-command/root
-same_as_committed /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib
-OUT="$(setpriv --reuid=65534 --regid=65534 --clear-groups env -i PATH=/usr/bin:/bin bash -- /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib/driver 2>&1)"
+OUT="$(as_nobody bash -- /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib/driver 2>&1)"
 RC=$?
 contains 'the old command, the tree'"'"'s own deploy.sh, is refused' "${OUT}" \
     "REFUSED: /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib/driver is not owned by root, ${REFUSAL}"
@@ -78,8 +85,7 @@ root_dir /srv/deploy-test/es-src-cases/src-lib-app-owned/mixed 755 || exit 1
 copy_driver /srv/deploy-test/es-src-cases/src-lib-app-owned/mixed/lib 755
 same_as_committed /srv/deploy-test/es-src-cases/src-lib-app-owned/mixed/lib
 give_nobody /srv/deploy-test/es-src-cases/src-lib-app-owned/mixed/lib/summary.sh
-same_as_committed /srv/deploy-test/es-src-cases/src-lib-app-owned/mixed/lib
-OUT="$(setpriv --reuid=65534 --regid=65534 --clear-groups env -i PATH=/usr/bin:/bin bash -- /srv/deploy-test/es-src-cases/src-lib-app-owned/mixed/lib/driver 2>&1)"
+OUT="$(as_nobody bash -- /srv/deploy-test/es-src-cases/src-lib-app-owned/mixed/lib/driver 2>&1)"
 RC=$?
 contains 'a root driver beside a summary.sh the app user owns is refused' "${OUT}" \
     "REFUSED: /srv/deploy-test/es-src-cases/src-lib-app-owned/mixed/lib/summary.sh is not owned by root"
@@ -93,7 +99,7 @@ same_as_committed /srv/deploy-test/es-src-cases/src-group-writable/gw/lib
 root_dir /srv/deploy-test/es-src-cases/src-group-writable/gw 755 || exit 1
 chmod 775 -- /srv/deploy-test/es-src-cases/src-group-writable/gw || exit 1
 same_as_committed /srv/deploy-test/es-src-cases/src-group-writable/gw/lib
-OUT="$(setpriv --reuid=65534 --regid=65534 --clear-groups env -i PATH=/usr/bin:/bin bash -- /srv/deploy-test/es-src-cases/src-group-writable/gw/lib/driver 2>&1)"
+OUT="$(as_nobody bash -- /srv/deploy-test/es-src-cases/src-group-writable/gw/lib/driver 2>&1)"
 RC=$?
 contains 'a copy under a group-writable directory is refused' "${OUT}" \
     "REFUSED: /srv/deploy-test/es-src-cases/src-group-writable/gw is writable by group or others, ${REFUSAL}"
@@ -109,7 +115,7 @@ install -m 0644 -- "${SCRIPT_DIR}/test-bin/lib/driver" /srv/deploy-test/es-src-c
 rm -f -- /srv/deploy-test/es-src-cases/src-symlink/sl/lib/driver || exit 1
 ln -s -- ../real-driver /srv/deploy-test/es-src-cases/src-symlink/sl/lib/driver || exit 1
 same_as_committed /srv/deploy-test/es-src-cases/src-symlink/sl/lib
-OUT="$(setpriv --reuid=65534 --regid=65534 --clear-groups env -i PATH=/usr/bin:/bin bash -- /srv/deploy-test/es-src-cases/src-symlink/sl/lib/driver 2>&1)"
+OUT="$(as_nobody bash -- /srv/deploy-test/es-src-cases/src-symlink/sl/lib/driver 2>&1)"
 RC=$?
 contains 'a driver that is a symlink is refused, even to a root file' "${OUT}" \
     "REFUSED: /srv/deploy-test/es-src-cases/src-symlink/sl/lib/driver is a symlink, ${REFUSAL}"
