@@ -2148,6 +2148,115 @@ equals 'replace: the seam reads the real tree of the live commit' "$(cat "${CASE
 contains 'replace: and cat-file through the seam prints the real commit' "$(cat "${CASE}/seam-commit" 2>&1)" "tree ${REAL_TREE}"
 absent 'replace: and never the decoy' "$(cat "${CASE}/seam-commit" 2>&1)" "tree ${DECOY_TREE}"
 
+# --- card 1642: before resolve, no program in the live config or in .git/hooks (RF #122's cases, ported) ---
+# config_shim <n:answer>…: git with each argv logged, except the nth key or hooks read: unset, fail or a value.
+config_shim() {
+    mkdir -p "${CASE}/shim"
+    printf '%s\n' "$@" >"${CASE}/shim/config-at"
+    cat >"${CASE}/shim/git" <<'SH'
+#!/bin/sh
+d=$(dirname -- "$0")
+printf ' %s \n' "$*" >>"$d/argv"
+case " $* " in
+    *' config --name-only --get-regexp '*|*' config --show-origin --get '*)
+        n=$(( $(cat "$d/config-reads" 2>/dev/null || echo 0) + 1 ))
+        printf '%s\n' "$n" >"$d/config-reads"
+        answer=$(sed -n "s/^$n://p" "$d/config-at")
+        [ -n "$answer" ] || exec git "$@"
+        [ "$answer" != fail ] || { echo 'fatal: the fixture config read failed' >&2; exit 128; }
+        [ "$answer" != unset ] || exit 1
+        case " $* " in
+            *' --show-origin '*) printf 'file:fixture\t%s\n' "$answer" ;;
+            *) printf '%s\n' "$answer" ;;
+        esac
+        exit 0 ;;
+esac
+exec git "$@"
+SH
+    chmod 0755 "${CASE}/shim/git"
+}
+config_fixture() { # <case>: a live tree whose .git/hooks holds one sample, as git init leaves it
+    fixture "$1"
+    rm -rf "${ROOT}/.git/hooks"
+    mkdir -p "${ROOT}/.git/hooks"
+    printf '#!/bin/sh\n' >"${ROOT}/.git/hooks/pre-commit.sample"
+}
+config_run() { run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_FLEET_HOOKS='${CASE}/fleet-hooks'; deploy_refuse_live_git_config; printf 'PAST THE CONFIG CHECK\n' >&3"; }
+config_refused() { # name, expected line
+    equals "$1: exits 1" "RC=${RC}" 'RC=1'
+    contains "$1 is refused" "${OUT}" "$2"
+    absent "$1: and nothing past the check runs" "${OUT}" 'PAST THE CONFIG CHECK'
+    absent "$1: and no fetch ran" "$(cat "${CASE}/shim/argv" 2>/dev/null)" ' fetch '
+}
+
+config_fixture live-config-clean
+config_shim '1:unset' "2:${CASE}/fleet-hooks"
+config_run
+contains 'config: no filter, no fsmonitor, the fleet hooks and only a sample in .git/hooks pass' "${OUT}" 'PAST THE CONFIG CHECK'
+contains 'config: and its reads went through the logged shim' "$(cat "${CASE}/shim/argv" 2>/dev/null)" ' config --show-origin --get '
+absent 'config: and they were bare, never the seam'"'"'s -c words' "$(cat "${CASE}/shim/argv" 2>/dev/null)" 'core.useReplaceRefs'
+
+config_fixture live-config-filter
+git_at config filter.fixture.required false
+config_shim "2:${CASE}/fleet-hooks"
+config_run
+config_refused 'config: a filter key in the config' \
+    "filter.fixture.required, a program the status or the fast-forward would run; nothing moved."
+
+config_fixture live-config-fsmonitor
+git_at config core.fsmonitor false
+config_shim "2:${CASE}/fleet-hooks"
+config_run
+config_refused 'config: an fsmonitor key in the config' \
+    "core.fsmonitor, a program the status or the fast-forward would run; nothing moved."
+
+config_fixture live-config-read-fails
+config_shim '1:fail'
+config_run
+config_refused 'config: a filter and fsmonitor read that fails' \
+    "REFUSED: the filter and fsmonitor keys in the effective config of ${ROOT} could not be read (rc=128)"
+
+config_fixture live-config-hooks-unset
+config_shim '1:unset' '2:unset'
+config_run
+config_refused 'config: an unset hooks directory' \
+    "REFUSED: the effective hooks directory of ${ROOT} is unset or not the fleet hooks directory ${CASE}/fleet-hooks"
+
+config_fixture live-config-hooks-elsewhere
+config_shim '1:unset' "2:${CASE}/elsewhere-hooks"
+config_run
+config_refused 'config: a hooks directory that is not the fleet one' \
+    "REFUSED: the effective hooks directory of ${ROOT} is unset or not the fleet hooks directory ${CASE}/fleet-hooks"
+absent 'config: and the hooks directory it read is never printed' "${OUT}" "${CASE}/elsewhere-hooks"
+
+config_fixture live-config-hooks-read-fails
+config_shim '1:unset' '2:fail'
+config_run
+config_refused 'config: a hooks read that fails' \
+    "REFUSED: the effective hooks directory of ${ROOT} could not be read (rc=128)"
+
+# A hook in .git/hooks is refused whatever the hooks setting names: git falls back to it once the setting goes.
+for planted in 'file post-merge' 'link pre-push.sample' 'dir hooks.sample' 'file .hidden'; do
+    config_fixture "live-hooks-${planted%% *}-${#planted}"
+    case "${planted%% *}" in
+        file) printf '#!/bin/sh\n' >"${ROOT}/.git/hooks/${planted#* }" ;;
+        link) ln -s pre-commit.sample "${ROOT}/.git/hooks/${planted#* }" ;;
+        dir) mkdir "${ROOT}/.git/hooks/${planted#* }" ;;
+    esac
+    config_shim '1:unset' "2:${CASE}/fleet-hooks"
+    config_run
+    config_refused "hooks: a ${planted%% *} named ${planted#* } in .git/hooks, with the fleet hooks set," \
+        "REFUSED: ${ROOT}/.git/hooks holds ${planted#* }, which git runs as hooks the moment the hooks setting is not the fleet's"
+done
+
+config_fixture live-hooks-dir-link
+rm -rf "${ROOT}/.git/hooks"
+mkdir -p "${CASE}/elsewhere"
+ln -s "${CASE}/elsewhere" "${ROOT}/.git/hooks"
+config_shim '1:unset' "2:${CASE}/fleet-hooks"
+config_run
+config_refused 'hooks: a .git/hooks that is a symlink' "REFUSED: ${ROOT}/.git/hooks is a symlink"
+
 fixture git-bounded-hang
 mkdir -p "${CASE}/shim"
 printf '#!/bin/sh\nsetsid sleep 20 &\nexec sleep 600\n' >"${CASE}/shim/git"
