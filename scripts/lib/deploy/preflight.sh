@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-04 sha256:bda30aaa4cd1e736856d8f5d6442e259d228971e7ee0ae778664a97f96e3b816
+# fleet-deploy-lib 2026-12-04 sha256:1452699577389f973bbe646cd600a1739ab9469b4f242a5037675b24a90084e8
 # shellcheck shell=bash
 # preflight prints what the box looked like and never refuses; refuse_if_dirty sits ahead of every
 # command that moves the checkout. Both checks refuse a failing git status and a file the index hides from it.
@@ -46,8 +46,8 @@ deploy_refuse_if_tracked_dirty() {
     say 'TREE tracked files clean'
 }
 
-# Run on its own before resolve and before any live fetch: a program the fetch, status or fast-forward
-# would run is refused first. decision: live-git-goes-through-one-seam
+# Before resolve and any live fetch: refuses filter.*, core.fsmonitor, a non-fleet hooks setting and hook files
+# only; credential, askPass, uploadpack and protocol keys are not covered. decision: live-git-goes-through-one-seam
 deploy_refuse_live_git_config() {
     deploy_git_plain "$ROOT/.git" || refuse "$(deploy_git_plain_refusal "$ROOT")."
     deploy_refuse_if_config_runs_code
@@ -79,7 +79,7 @@ deploy_refuse_if_live_hooks() {
     [ -e "$d" ] || return 0
     for e in "$d"/* "$d"/.[!.]* "$d"/..?*; do
         [ -e "$e" ] || [ -L "$e" ] || continue
-        [[ ! -L $e && -f $e && $e == *.sample ]] || named="${named}${named:+, }${e##*/}"
+        [[ ! -L $e && -f $e && $e == *.sample ]] || named="${named}${named:+, }$(printf '%q' "${e##*/}")"
     done
     [ -z "$named" ] || refuse "$d holds $named, which git runs as hooks the moment the hooks setting is not the fleet's; nothing moved. Remove them, then deploy."
 }

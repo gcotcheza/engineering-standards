@@ -273,31 +273,9 @@ fixture() {
 }
 
 run_lib() {
-    local logenv repoenv
-    if [ -n "${LOG_DIR_UNSET:-}" ]; then
-        logenv="DEPLOY_LOG_ROOT=${CASE}/logroot"
-    else
-        logenv="DEPLOY_LOG_DIR=${LOGS}"
-    fi
-    if [ "${REPO_OVERRIDE:-DEFAULT}" = 'NONE' ]; then
-        repoenv=''
-    else
-        repoenv="FLEET_DEPLOY_REPO=${REPO_OVERRIDE:-gcotcheza/fixture}"
-    fi
-    mergeenv="${MERGE_SHA_ENV:+FLEET_DEPLOY_MERGE_SHA=${MERGE_SHA_ENV}}"
-    # Simulates an operator's `export GATE_SUITE_PASSED=1` (or a CI wrapper's) already
-    # present in the environment BEFORE driver.sh sources ledger.sh.
-    suiteenv="${SUITE_PASSED_ENV:+GATE_SUITE_PASSED=${SUITE_PASSED_ENV}}"
-    # The same move for the arming guard: set in the environment before driver.sh
-    # sources ledger.sh, GATE_ARMED would buy a row for a run that armed nothing.
-    armedenv="${ARMED_ENV:+GATE_ARMED=1}"
-    # And for the success marker: exported before driver.sh sources cleanup.sh, it would
-    # buy the removals of a deploy that refused.
-    succeededenv="${SUCCEEDED_ENV:+DEPLOY_SUCCEEDED=1}"
     ARGVFILE="${CASE}/gh-argv.log"
     REAPARGV="${CASE}/reap-argv.log"
-    # shellcheck disable=SC2086  # repoenv is empty or one NAME=value; "" would be env's command
-    OUT="$(${LIB_TIMEOUT:+timeout "${LIB_TIMEOUT}"} env \
+    OUT="$("${LIB_TO[@]}" env \
         PATH="${BIN}:${PATH}" \
         FAKE_GH_JSON="${CASE}/gh.json" \
         FAKE_GH_FAIL="${GH_FAIL:-}" \
@@ -306,7 +284,7 @@ run_lib() {
         FAKE_GHE_RC="${GHE_RC-0}" \
         FAKE_GHE_RUNS_RC="${GHE_RUNS_RC-0}" \
         DEPLOY_GITHUB_E2E_DIR="${CASE}/ghe" \
-        ${GHE_TOKEN_PATH:+DEPLOY_GITHUB_E2E_TOKEN=${GHE_TOKEN_PATH}} \
+        DEPLOY_GITHUB_E2E_TOKEN="${GHE_TOKEN_PATH:+${GHE_TOKEN_PATH}}" \
         FAKE_HEAVY_STATUS="${HEAVY_STATUS:-free}" \
         FAKE_PR="${PR_NUMBER}" \
         FAKE_BY_HAND="${BY_HAND:-0}" \
@@ -335,34 +313,27 @@ run_lib() {
         FAKE_DOCKER_MOUNTS="${DOCKER_MOUNTS-}" \
         FAKE_DOCKER_RC="${DOCKER_RC-0}" \
         FAKE_DOCKER_DIRTY="${DOCKER_DIRTY-}" \
-        ${repoenv} \
-        ${mergeenv} \
-        ${suiteenv} \
-        ${armedenv} \
-        ${succeededenv} \
-        "${logenv}" \
-        bash -- "${DRIVER_DIR:-${CASE_LIB}}/driver.sh" 2>&1)"
+        FLEET_DEPLOY_REPO="${REPO_OVERRIDE-gcotcheza/fixture}" \
+        FLEET_DEPLOY_MERGE_SHA="${MERGE_SHA_ENV:+${MERGE_SHA_ENV}}" \
+        GATE_SUITE_PASSED="${SUITE_PASSED_ENV:+${SUITE_PASSED_ENV}}" \
+        GATE_ARMED="${ARMED_ENV:+1}" \
+        DEPLOY_SUCCEEDED="${SUCCEEDED_ENV:+1}" \
+        DEPLOY_LOG_DIR="${LOG_DIR_SEAM-${LOGS}}" \
+        DEPLOY_LOG_ROOT="${LOG_DIR_SEAM+${CASE}/logroot}" \
+        bash --"${DRIVER_DIR:-${CASE_LIB}}/driver.sh" 2>&1)"
     RC=$?
     LOGFILE="$(find "${LOGS}" "${CASE}/logroot" -name '*.log' -printf '%T@ %p\n' 2>/dev/null \
         | sort -rn | head -1 | cut -d' ' -f2-)"
     BY_HAND=''
-    LIB_TIMEOUT=''
     GH_FAIL=''
     EXTRA=''
-    LOG_DIR_UNSET=''
-    REPO_OVERRIDE=''
-    MERGE_SHA_ENV=''
-    DRIVER_DIR=''
-    SUITE_PASSED_ENV=''
-    ARMED_ENV=''
-    SUCCEEDED_ENV=''
     HEAVY_STATUS=''
     # Unset, not emptied: a case that assigns an empty seam means "the deploy assigned
     # none", which is a different thing from a case that never mentioned it.
     unset WT_GIT_SEAM REAP_SEAM DOCKER_SEAM PROC_ROOT_SEAM ROOT_UID_SEAM APP_USER_SEAM
     unset REAP_DRY_OUT REAP_DRY_RC REAP_APPLY_OUT REAP_APPLY_RC
     unset DOCKER_IDS DOCKER_MOUNTS DOCKER_RC DOCKER_DIRTY
-    unset GHE_RC GHE_RUNS_RC GHE_TOKEN_PATH
+    unset GHE_RC GHE_RUNS_RC
 }
 
 # The one not-green refusal, written out once: it names the kind that is missing, what
@@ -379,12 +350,14 @@ armed() { printf "GATE_LEDGER_GIT='git -C %s'; gate_ledger_arm; %s" "${ROOT}" "$
 BY_HAND=''
 GH_FAIL=''
 EXTRA=''
-LOG_DIR_UNSET=''
-REPO_OVERRIDE=''
+# Launcher words read these, so each is set and reset at top level only, never in run_lib.
+LIB_TO=()
+unset LOG_DIR_SEAM REPO_OVERRIDE GHE_TOKEN_PATH
 MERGE_SHA_ENV=''
 DRIVER_DIR=''
 SUITE_PASSED_ENV=''
 ARMED_ENV=''
+SUCCEEDED_ENV=''
 HEAVY_STATUS=''
 
 # --- 0. fixture commits run the real fleet hook, and it is seen to run (backlog 264) ---
@@ -465,8 +438,9 @@ contains 'and resolves' "${OUT}" \
 
 fixture repo-unset
 git_at config remote.origin.url 'git@github.com:gcotcheza/fixture.git'
-REPO_OVERRIDE='NONE'
+REPO_OVERRIDE=''
 run_lib 'resolve'
+unset REPO_OVERRIDE
 contains 'with FLEET_DEPLOY_REPO unset it refuses, though origin names a GitHub repository' "${OUT}" \
     "REFUSED: FLEET_DEPLOY_REPO is unset: root names the repository, never the checkout's origin. Deploy with: fleet-deploy <app> <PR#>"
 absent 'and gh is never called' "$(cat "${ARGVFILE}" 2>/dev/null)" 'pr view'
@@ -475,6 +449,7 @@ absent 'resolve.sh never reads the origin URL' "$(cat "${LIB_DIR}/resolve.sh")" 
 fixture repo-malformed
 REPO_OVERRIDE='gcotcheza/a/b'
 run_lib 'resolve'
+unset REPO_OVERRIDE
 contains 'a FLEET_DEPLOY_REPO that is not owner/repo is refused' "${OUT}" \
     "REFUSED: FLEET_DEPLOY_REPO 'gcotcheza/a/b' is not owner/repo."
 absent 'and gh is never called with it' "$(cat "${ARGVFILE}" 2>/dev/null)" 'pr view'
@@ -482,12 +457,14 @@ absent 'and gh is never called with it' "$(cat "${ARGVFILE}" 2>/dev/null)" 'pr v
 fixture merge-sha-matches
 MERGE_SHA_ENV="${MERGE_SHA}"
 run_lib 'resolve'
+MERGE_SHA_ENV=''
 contains 'FLEET_DEPLOY_MERGE_SHA equal to gh'"'"'s merge commit resolves' "${OUT}" \
     "RESOLVED #73 head ${HEAD_SHA:0:7} merge ${MERGE_SHA:0:7} is origin/main, trees identical"
 
 fixture merge-sha-differs
 MERGE_SHA_ENV="${HEAD_SHA}"
 run_lib 'resolve'
+MERGE_SHA_ENV=''
 contains 'FLEET_DEPLOY_MERGE_SHA other than gh'"'"'s merge commit is refused' "${OUT}" \
     "REFUSED: gh names merge commit ${MERGE_SHA} for PR #73, not ${HEAD_SHA}, the one fleet-deploy exported scripts/ at."
 absent 'and nothing resolves' "${OUT}" 'RESOLVED #73'
@@ -500,12 +477,14 @@ fixture src-root-700
 relib "${CASE}/r700/lib"; chmod 700 "${CASE}/r700" "${CASE}/r700/lib"
 DRIVER_DIR="${WORK}/src-root-700/r700/lib"
 run_lib 'say "RAN FROM ROOT 700"'
+DRIVER_DIR=''
 contains 'a copy in a root 700 directory runs' "${OUT}" 'RAN FROM ROOT 700'
 
 fixture src-app-owned
 relib "${CASE}/app/lib"; chown -R nobody "${CASE}/app"
 DRIVER_DIR="${WORK}/src-app-owned/app/lib"
 run_lib 'say "RAN FROM APP DIR"'
+DRIVER_DIR=''
 contains 'a copy the app user owns is refused' "${OUT}" \
     "REFUSED: ${CASE}/app/lib/driver.sh is not owned by root, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
 absent 'before anything past the libs runs' "${OUT}" 'LIBS SOURCED'
@@ -515,6 +494,7 @@ fixture src-old-command
 mkdir -p "${ROOT}/scripts"; relib "${ROOT}/scripts/lib"; chown -R nobody "${ROOT}"
 DRIVER_DIR="${WORK}/src-old-command/root/scripts/lib"
 run_lib 'say "OLD COMMAND RAN"'
+DRIVER_DIR=''
 contains 'the old command, the tree'"'"'s own deploy.sh run by root, is refused' "${OUT}" \
     "REFUSED: ${ROOT}/scripts/lib/driver.sh is not owned by root, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
 absent 'and nothing of it runs' "${OUT}" 'OLD COMMAND RAN'
@@ -523,6 +503,7 @@ fixture src-lib-app-owned
 relib "${CASE}/mixed/lib"; chown nobody "${CASE}/mixed/lib/summary.sh"
 DRIVER_DIR="${WORK}/src-lib-app-owned/mixed/lib"
 run_lib 'say "RAN WITH APP LIB"'
+DRIVER_DIR=''
 contains 'a root deploy.sh beside a summary.sh the app user owns is refused' "${OUT}" \
     "REFUSED: ${CASE}/mixed/lib/summary.sh is not owned by root"
 absent 'and nothing past the libs runs' "${OUT}" 'LIBS SOURCED'
@@ -531,6 +512,7 @@ fixture src-group-writable
 relib "${CASE}/gw/lib"; chmod 775 "${CASE}/gw"
 DRIVER_DIR="${WORK}/src-group-writable/gw/lib"
 run_lib 'say "RAN FROM GROUP DIR"'
+DRIVER_DIR=''
 contains 'a copy under a group-writable directory is refused' "${OUT}" \
     "REFUSED: ${CASE}/gw is writable by group or others, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
 absent 'before anything past the libs runs' "${OUT}" 'LIBS SOURCED'
@@ -539,6 +521,7 @@ fixture src-symlink
 relib "${CASE}/sl/lib"; rm "${CASE}/sl/lib/driver.sh"; ln -s "${CASE_LIB}/driver.sh" "${CASE}/sl/lib/driver.sh"
 DRIVER_DIR="${WORK}/src-symlink/sl/lib"
 run_lib 'say "RAN THROUGH A LINK"'
+DRIVER_DIR=''
 contains 'a deploy.sh that is a symlink is refused, even to a root file' "${OUT}" \
     "REFUSED: ${CASE}/sl/lib/driver.sh is a symlink, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
 
@@ -546,6 +529,7 @@ fixture src-inside-root
 mkdir -p "${ROOT}/scripts"; relib "${ROOT}/scripts/lib"
 DRIVER_DIR="${WORK}/src-inside-root/root/scripts/lib"
 run_lib 'say "RAN INSIDE ROOT"'
+DRIVER_DIR=''
 contains 'a root-owned copy inside ROOT is refused when ROOT is known' "${OUT}" \
     "REFUSED: ${ROOT}/scripts/lib is at or inside ROOT ${ROOT}, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
 absent 'and nothing after deploy_log_open runs' "${OUT}" 'RAN INSIDE ROOT'
@@ -559,6 +543,7 @@ cd -- "${CASE}/r700" || exit 1
 export CDPATH="${CASE}/decoy"
 DRIVER_DIR=lib
 run_lib 'say "RAN UNDER CDPATH"'
+DRIVER_DIR=''
 unset CDPATH
 cd -- "${WORK}" || exit 1
 contains 'a root copy run by a relative path under a CDPATH decoy passes the check at source time' "${OUT}" 'LIBS SOURCED'
@@ -1064,6 +1049,7 @@ mkdir -p "${CASE}/elsewhere"
 mv "${CASE}/ghe/token" "${CASE}/elsewhere/token"
 GHE_TOKEN_PATH="${CASE}/elsewhere/token"
 ghe_gated
+unset GHE_TOKEN_PATH
 contains 'DEPLOY_GITHUB_E2E_TOKEN moves the token file' "${OUT}" 'GATED_IS ledger ci + github e2e'
 
 fixture ghe-no-config
@@ -1675,6 +1661,7 @@ fixture ledger-env-exported-before-source
 WRITTEN="${CASE}/written"
 SUITE_PASSED_ENV=1
 run_lib "$(armed "GATE_LEDGER=${WRITTEN} gate_ledger_record ci 0 /tmp/ci.log >&3 2>&3")"
+SUITE_PASSED_ENV=''
 contains 'an operator export inherited before sourcing is discarded, not honoured' "${OUT}" \
     'gate-ledger: rc 0 without GATE_SUITE_PASSED — the run did not finish; recorded as a failure'
 matches 'and it is written as a failure' "$(tail -1 "${WRITTEN}")" \
@@ -1714,6 +1701,7 @@ fixture ledger-armed-env-before-source
 WRITTEN="${CASE}/written"
 ARMED_ENV=1
 run_lib "GATE_LEDGER_GIT='git -C ${ROOT}'; GATE_SUITE_PASSED=1 GATE_LEDGER=${WRITTEN} gate_ledger_record ci 0 - >&3 2>&3"
+ARMED_ENV=''
 contains 'an inherited GATE_ARMED is discarded on sourcing, not honoured' "${OUT}" \
     'gate-ledger: gate_ledger_arm was never called, so the ci run (rc=0) is NOT recorded'
 equals 'and it buys no row' "$(rows "${WRITTEN}")" '0'
@@ -1826,8 +1814,9 @@ matches 'the log is named <utc>-pr<N>.log' "${LOGFILE}" \
     "^${LOGS}/[0-9]{8}T[0-9]{6}Z-pr73\.log$"
 
 fixture log-dir-default
-LOG_DIR_UNSET=1
+LOG_DIR_SEAM=''
 run_lib 'say "A SUMMARY LINE"'
+unset LOG_DIR_SEAM
 matches 'with no DEPLOY_LOG_DIR the log lands in a per-project subdirectory' "${LOGFILE}" \
     "^${CASE}/logroot/root/[0-9]{8}T[0-9]{6}Z-pr73\.log$"
 
@@ -1973,7 +1962,7 @@ fixture record-head-hangs
 mkdir -p "${CASE}/shim"
 printf '#!/bin/bash\ncase " $* " in *" symbolic-ref "*) exec sleep 600 ;; esac\nexec %q "$@"\n' "${BIN}/git-as" >"${CASE}/shim/git-as"
 chmod 0755 "${CASE}/shim/git-as"
-LIB_TIMEOUT=60 run_lib "${LAND}DEPLOY_GIT_AS='${CASE}/shim/git-as'; DEPLOY_GIT_TIMEOUT=2; GATED=ledger; finish \"\$MERGE_SHA\""
+LIB_TO=(timeout 60); run_lib "${LAND}DEPLOY_GIT_AS='${CASE}/shim/git-as'; DEPLOY_GIT_TIMEOUT=2; GATED=ledger; finish \"\$MERGE_SHA\""; LIB_TO=()
 contains 'a HEAD read that never answers is refused as a timeout, not as no main sha' "${OUT}" \
     "REFUSED: git did not answer in 2s reading ${ROOT}/.git/HEAD: root's record ${CASE}/records/root.record is not written."
 unrecorded 'HEAD read timed out'
@@ -2040,7 +2029,7 @@ fifo_at() { rm -rf "${ROOT}/.git/$1"; mkdir -p "$(dirname "${ROOT}/.git/$1")"; m
 fixture record-head-fifo
 landed_at
 fifo_at HEAD
-LIB_TIMEOUT=30 run_lib "MERGE_SHA=${MERGE_SHA}; GATED=ledger; finish \"\$MERGE_SHA\""
+LIB_TO=(timeout 30); run_lib "MERGE_SHA=${MERGE_SHA}; GATED=ledger; finish \"\$MERGE_SHA\""; LIB_TO=()
 equals 'a FIFO at .git/HEAD is refused, not waited on' "RC=${RC}" 'RC=1'
 contains 'and as no main sha' "${OUT}" "REFUSED: ${ROOT}/.git/HEAD reads no main sha, not ${MERGE_SHA}"
 
@@ -2063,25 +2052,25 @@ unrecorded 'readable .git link'
 fixture record-config-fifo
 landed_at
 fifo_at config
-LIB_TIMEOUT=30 run_lib "MERGE_SHA=${MERGE_SHA}; GATED=ledger; finish \"\$MERGE_SHA\""
+LIB_TO=(timeout 30); run_lib "MERGE_SHA=${MERGE_SHA}; GATED=ledger; finish \"\$MERGE_SHA\""; LIB_TO=()
 equals 'a FIFO at .git/config is refused, not waited on' "RC=${RC}" 'RC=1'
 unrecorded 'config FIFO'
 
 fixture dirty-head-fifo
 fifo_at HEAD
-LIB_TIMEOUT=30 run_lib 'refuse_if_dirty; printf "PAST THE DIRTY CHECK\n" >&3'
+LIB_TO=(timeout 30); run_lib 'refuse_if_dirty; printf "PAST THE DIRTY CHECK\n" >&3'; LIB_TO=()
 equals 'refuse_if_dirty: a FIFO at .git/HEAD is refused, not waited on' "RC=${RC}" 'RC=1'
 contains 'refuse_if_dirty: and says why' "${OUT}" "REFUSED: $(plain_refusal)."
 
 fixture tracked-head-fifo
 fifo_at HEAD
-LIB_TIMEOUT=30 run_lib 'deploy_refuse_if_tracked_dirty; printf "PAST THE TRACKED CHECK\n" >&3'
+LIB_TO=(timeout 30); run_lib 'deploy_refuse_if_tracked_dirty; printf "PAST THE TRACKED CHECK\n" >&3'; LIB_TO=()
 equals 'tracked: a FIFO at .git/HEAD is refused, not waited on' "RC=${RC}" 'RC=1'
 contains 'tracked: and says why' "${OUT}" "REFUSED: $(plain_refusal)."
 
 fixture resolve-head-fifo
 fifo_at HEAD
-LIB_TIMEOUT=30 run_lib 'resolve'
+LIB_TO=(timeout 30); run_lib 'resolve'; LIB_TO=()
 equals 'resolve: a FIFO at .git/HEAD is refused before the fetch, not waited on' "RC=${RC}" 'RC=1'
 contains 'resolve: and says why' "${OUT}" "REFUSED: $(plain_refusal)."
 
@@ -2262,7 +2251,7 @@ mkdir -p "${CASE}/shim"
 printf '#!/bin/sh\nsetsid sleep 20 &\nexec sleep 600\n' >"${CASE}/shim/git"
 chmod 0755 "${CASE}/shim/git"
 started=${SECONDS}
-LIB_TIMEOUT=60 run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"
+LIB_TO=(timeout 60); run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"; LIB_TO=()
 took=$((SECONDS - started))
 equals 'bounded: a git that never answers is refused' "RC=${RC}" 'RC=1'
 contains 'bounded: and the refusal says git did not answer' "${OUT}" \
@@ -2272,13 +2261,13 @@ if [ "${took}" -lt 15 ]; then pass "bounded: and it took ${took}s, not the git's
 
 fixture git-bounded-alternates-fifo
 fifo_at objects/info/alternates
-LIB_TIMEOUT=60 run_lib 'DEPLOY_GIT_TIMEOUT=2; resolve'
+LIB_TO=(timeout 60); run_lib 'DEPLOY_GIT_TIMEOUT=2; resolve'; LIB_TO=()
 equals 'bounded: a FIFO at objects/info/alternates, past the fast path, is refused' "RC=${RC}" 'RC=1'
 contains 'bounded: and real git is named as the one that did not answer' "${OUT}" \
     "REFUSED: git did not answer in 2s: git -C ${ROOT} ${SEAM_WORDS} fetch origin"
 
 fixture git-bounded-zero
-LIB_TIMEOUT=60 run_lib 'DEPLOY_GIT_TIMEOUT=0; refuse_if_dirty; printf "PAST THE DIRTY CHECK\n" >&3'
+LIB_TO=(timeout 60); run_lib 'DEPLOY_GIT_TIMEOUT=0; refuse_if_dirty; printf "PAST THE DIRTY CHECK\n" >&3'; LIB_TO=()
 contains 'bounded: a timeout of 0, which timeout reads as none, is refused' "${OUT}" \
     "REFUSED: DEPLOY_GIT_TIMEOUT '0' is not a whole number of seconds from 1 to 99999"
 absent 'bounded: and nothing after it runs (timeout 0)' "${OUT}" 'PAST THE DIRTY CHECK'
@@ -2289,7 +2278,7 @@ mkdir -p "${CASE}/shim"
 printf '#!/bin/sh\ntrap "" TERM\nsleep 600 &\nwait\n' >"${CASE}/shim/git"
 chmod 0755 "${CASE}/shim/git"
 started=${SECONDS}
-LIB_TIMEOUT=60 run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=1; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"
+LIB_TO=(timeout 60); run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=1; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"; LIB_TO=()
 took=$((SECONDS - started))
 contains 'bounded: a git that ignores TERM is killed and refused as not answering' "${OUT}" \
     "REFUSED: git did not answer in 1s: ${CASE}/shim/git -C ${ROOT} ${SEAM_WORDS} status --porcelain"
@@ -2330,19 +2319,19 @@ for read in 'test_scope_of:rev-parse HEAD' 'test_scope_of:diff --no-ext-diff' 't
     scope_fixture "git-bounded-ledger-${read%%:*}-${#read}" live ui
     scope_rows ci e2e
     hang_shim "${read#*:}"
-    LIB_TIMEOUT=30 run_lib "GATE_SHA=${SCOPE_SHA}; GATE_WHAT=head; GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; gated; printf 'PAST THE LEDGER READ\n' >&3"
+    LIB_TO=(timeout 30); run_lib "GATE_SHA=${SCOPE_SHA}; GATE_WHAT=head; GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; gated; printf 'PAST THE LEDGER READ\n' >&3"; LIB_TO=()
     ledger_refused "${read%%:*}" "${read#*:}"
 done
 for read in ':.github/workflows/ci.yml' 'cat-file blob'; do
     fixture "git-bounded-ledger-github-e2e-${#read}"
     ghe_fixture "${HEAD_SHA}"
     hang_shim "${read}"
-    LIB_TIMEOUT=30 run_lib "resolve; GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; gated; printf 'PAST THE LEDGER READ\n' >&3"
+    LIB_TO=(timeout 30); run_lib "resolve; GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; gated; printf 'PAST THE LEDGER READ\n' >&3"; LIB_TO=()
     ledger_refused github_e2e "${read}"
 done
 fixture git-bounded-ledger-same-tree
 hang_shim '^{tree}'
-LIB_TIMEOUT=30 run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; github_e2e_same_tree ${HEAD_SHA} ${MERGE_SHA}; printf 'PAST THE LEDGER READ\n' >&3"
+LIB_TO=(timeout 30); run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; github_e2e_same_tree ${HEAD_SHA} ${MERGE_SHA}; printf 'PAST THE LEDGER READ\n' >&3"; LIB_TO=()
 ledger_refused github_e2e_same_tree '^{tree}'
 
 # A TERM while git hangs leaves neither named temp file, with and without the caller's own TERM trap.
@@ -2545,7 +2534,7 @@ contains 'keep= counts only at the start of a line, as the reapers read it' "${O
 
 cleanup_fixture cleanup-lane-label-fifo
 mkfifo "${CASE}/.fleet-scratch"
-LIB_TIMEOUT=30 run_lib "${CLEAN_CALL}"
+LIB_TO=(timeout 30); run_lib "${CLEAN_CALL}"; LIB_TO=()
 equals 'a FIFO in place of the lane label is not waited on' "RC=${RC}" 'RC=0'
 contains 'and the worktree is kept, saying the label could not be read' "$(cat "${LOGFILE}")" \
     "CLEANUP keep laneKeep ${WT} (${CASE}/.fleet-scratch is not a plain file, so a keep= could not be ruled out)"
@@ -2846,7 +2835,7 @@ equals 'and the checkout is still on disk' "$(on_disk "${ROOT}")" 'there'
 
 cleanup_fixture cleanup-worktree-fifo
 fifo_at worktrees/wt-pr/HEAD
-LIB_TIMEOUT=30 run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; exit 0"
+LIB_TO=(timeout 30); run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; exit 0"; LIB_TO=()
 equals 'cleanup: a FIFO in a worktree'\''s admin directory is not waited on' "RC=${RC}" 'RC=0'
 contains 'cleanup: and it does not run, saying why' "${OUT}" "CLEANUP #73 did not run: $(plain_refusal)."
 equals 'cleanup: and the worktree is still on disk' "$(on_disk "${WT}")" 'there'
@@ -2885,7 +2874,7 @@ printf '#!/bin/sh\ncase " $* " in *" status "*) setsid sleep 20 & exec sleep 600
 chmod 0755 "${CASE}/shim/git"
 WT_GIT_SEAM="${CASE}/shim/git"
 started=${SECONDS}
-LIB_TIMEOUT=60 run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; DEPLOY_GIT_TIMEOUT=2; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}finish \"\$MERGE_SHA\""
+LIB_TO=(timeout 60); run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; DEPLOY_GIT_TIMEOUT=2; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}finish \"\$MERGE_SHA\""; LIB_TO=()
 took=$((SECONDS - started))
 contains 'cleanup: a worktree whose git status never answers is kept, not waited on' "${OUT}" \
     'CLEANUP #73 worktrees removed 0 kept 1 (status)'
@@ -2899,9 +2888,10 @@ cleanup_hang_run() { # the argv piece root's git hangs on; every call is logged 
     printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>%q\ncase " $* " in *%q*) exec sleep 600 ;; esac\nexec git "$@"\n' \
         "${CASE}/shim/argv" "$1" >"${CASE}/shim/git"
     chmod 0755 "${CASE}/shim/git"
-    LIB_TIMEOUT=60 run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; DEPLOY_GIT_TIMEOUT=2; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}GIT='${CASE}/shim/git -C ${ROOT}'; finish \"\$MERGE_SHA\""
+    run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; DEPLOY_GIT_TIMEOUT=2; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}GIT='${CASE}/shim/git -C ${ROOT}'; finish \"\$MERGE_SHA\""
 }
 cleanup_fixture cleanup-merge-base-hangs
+LIB_TO=(timeout 60)
 cleanup_hang_run ' merge-base '
 contains 'cleanup: a merge-base that never answers is named as a timeout, not as a merge outside main' "${OUT}" \
     'CLEANUP #73 worktrees not examined (mergeInMain: merge-base: git did not answer in 2s) scratch not reaped (mergeInMain)'
@@ -2923,6 +2913,7 @@ cleanup_fixture cleanup-branch-r-hangs
 git_at worktree add -q "${CASE}/wt-side" side
 gh_json main side
 cleanup_hang_run ' branch -r '
+LIB_TO=()
 contains 'cleanup: a worktree whose branch -r never answers is kept' "${OUT}" 'worktrees removed 0 kept 1 (headOnRemote)'
 contains 'cleanup: and the deploy log names the timeout (branch -r)' "$(cat "${LOGFILE}")" \
     "CLEANUP keep headOnRemote ${CASE}/wt-side (branch -r: git did not answer in 2s, so no remote branch is known to contain head ${SIDE_SHA:0:7})"
@@ -3213,6 +3204,7 @@ equals 'and the refusal exit code is unchanged' "${RC}" '1'
 cleanup_fixture cleanup-marker-from-environment
 SUCCEEDED_ENV=1
 run_lib 'REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; trap deploy_cleanup EXIT; refuse "the gate is red"'
+SUCCEEDED_ENV=''
 contains 'an inherited DEPLOY_SUCCEEDED is discarded on sourcing, not honoured' "${OUT}" \
     'CLEANUP #73 did not run: the deploy did not reach finish.'
 equals 'and an environment-set marker leaves the worktree on disk' "$(on_disk "${WT}")" 'there'
