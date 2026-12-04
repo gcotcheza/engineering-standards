@@ -5,8 +5,8 @@ set -uo pipefail
 
 [ "$(id -u)" = 0 ] || { printf 'src-test.sh stages root-owned trees: run it as root\n' >&2; exit 1; }
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-LIB_DIR="${DEPLOY_LIB_DIR:-${SCRIPT_DIR}}"
+# shellcheck source-path=SCRIPTDIR source=driver-copy.sh
+. "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/driver-copy.sh"
 
 fails=0
 pass() { printf 'ok   %s\n' "$*"; }
@@ -15,44 +15,14 @@ contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 — no [$3] in:"$'\n'
 absent() { case "$2" in *"$3"*) fail "$1 — [$3] is there and must not be:"$'\n'"$2" ;; *) pass "$1" ;; esac; }
 equals() { if [ "$2" = "$3" ]; then pass "$1 is [$3]"; else fail "$1 is [$2], expected [$3]"; fi; }
 
-# root_dir <path> <mode>: made if absent; refused unless a real directory, owned by root, with that mode.
-root_dir() {
-    [ -e "$1" ] || [ -L "$1" ] || mkdir -m "$2" -- "$1" || return 1
-    if [ -L "$1" ] || [ ! -d "$1" ] || [ "$(stat -c '%u %a' -- "$1")" != "0 $2" ]; then
-        printf 'REFUSED: %s is not a real directory owned by root with mode %s\n' "$1" "$2" >&2
-        return 1
-    fi
-}
-DRIVER_LIBS='summary.sh resolve.sh ledger.sh preflight.sh cleanup.sh'
-copy_driver() { # <dir> <mode>
-    local f
-    root_dir "$1" "$2" || exit 1
-    install -m 0644 -- "${SCRIPT_DIR}/test-bin/lib/driver" "$1/driver" || exit 1
-    for f in ${DRIVER_LIBS}; do
-        root_dir "$1" "$2" || exit 1
-        install -m 0644 -- "${LIB_DIR}/${f}" "$1/${f}" || exit 1
-    done
-}
-same_as_committed() { # <dir>
-    local f
-    cmp -s -- "${SCRIPT_DIR}/test-bin/lib/driver" "$1/driver" || { printf 'REFUSED: %s/driver differs from test-bin/lib/driver\n' "$1" >&2; exit 1; }
-    for f in ${DRIVER_LIBS}; do
-        cmp -s -- "${LIB_DIR}/${f}" "$1/${f}" || { printf 'REFUSED: %s/%s differs from %s/%s\n' "$1" "${f}" "${LIB_DIR}" "${f}" >&2; exit 1; }
-    done
-}
-src_case() { # <case>: a fresh /srv/deploy-test/es-src-cases/<case>, wiped only after root_dir has checked it
-    root_dir /srv/deploy-test 755 || exit 1
-    root_dir /srv/deploy-test/es-src-cases 755 || exit 1
-    root_dir "/srv/deploy-test/es-src-cases/$1" 755 || exit 1
-    rm -rf -- "/srv/deploy-test/es-src-cases/$1" || exit 1
-    root_dir "/srv/deploy-test/es-src-cases/$1" 755 || exit 1
-}
-# give_nobody <path>…: one chown per path, never through a link, only inside es-src-cases; deepest first, so no
-# path is reached through a directory nobody already owns.
+# give_nobody <path>…: one chown -h per path, deepest first. Each path lies inside es-src-cases, has no .. part
+# and sits in a directory root still owns, so none is reached through a directory nobody already owns.
 give_nobody() {
     local p
     for p; do
         case "${p}" in /srv/deploy-test/es-src-cases/*) ;; *) printf 'REFUSED: %s is outside es-src-cases\n' "${p}" >&2; exit 1 ;; esac
+        case "${p}/" in */../*) printf 'REFUSED: %s has a .. part\n' "${p}" >&2; exit 1 ;; esac
+        [ "$(stat -c %u -- "${p%/*}" 2>/dev/null)" = 0 ] || { printf 'REFUSED: %s is in a directory root does not own\n' "${p}" >&2; exit 1; }
         chown -h nobody: -- "${p}" || exit 1
     done
 }
@@ -62,8 +32,19 @@ src_case src-app-owned
 root_dir /srv/deploy-test/es-src-cases/src-app-owned/app 755 || exit 1
 copy_driver /srv/deploy-test/es-src-cases/src-app-owned/app/lib 755
 same_as_committed /srv/deploy-test/es-src-cases/src-app-owned/app/lib
+OUT="$( (give_nobody /srv/deploy-test/es-src-cases-elsewhere) 2>&1)"
+equals 'give_nobody refuses a path outside es-src-cases' "$?:${OUT}" '1:REFUSED: /srv/deploy-test/es-src-cases-elsewhere is outside es-src-cases'
+OUT="$( (give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app/lib/../missing) 2>&1)"
+equals 'give_nobody refuses a path with a .. part inside it' "$?:${OUT}" \
+    '1:REFUSED: /srv/deploy-test/es-src-cases/src-app-owned/app/lib/../missing has a .. part'
+OUT="$( (give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app/missing/..) 2>&1)"
+equals 'give_nobody refuses a path that ends in ..' "$?:${OUT}" \
+    '1:REFUSED: /srv/deploy-test/es-src-cases/src-app-owned/app/missing/.. has a .. part'
 give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver /srv/deploy-test/es-src-cases/src-app-owned/app/lib/*.sh \
     /srv/deploy-test/es-src-cases/src-app-owned/app/lib /srv/deploy-test/es-src-cases/src-app-owned/app
+OUT="$( (give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver) 2>&1)"
+equals 'give_nobody refuses a path in a directory nobody already owns' "$?:${OUT}" \
+    '1:REFUSED: /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver is in a directory root does not own'
 same_as_committed /srv/deploy-test/es-src-cases/src-app-owned/app/lib
 OUT="$(setpriv --reuid=65534 --regid=65534 --clear-groups env -i PATH=/usr/bin:/bin bash -- /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver 2>&1)"
 RC=$?

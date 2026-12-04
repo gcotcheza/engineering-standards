@@ -17,8 +17,10 @@ set -uo pipefail
 [ "$(id -u)" = 0 ] || { printf 'lib test.sh commits through the fleet hook: run it as root (advisor ruling 2026-10-03)\n' >&2; exit 1; }
 [ -z "${LIB_TEST_ROOT_PROBE:-}" ] || { printf 'PAST THE ROOT CHECK\n'; exit 3; }
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-LIB_DIR="${DEPLOY_LIB_DIR:-${SCRIPT_DIR}}"
+# The driver is test-bin/lib/driver, run only from root-owned copies beside the libs it sources; every fake
+# is a committed file under test-bin/<case>/ run by its literal path (decision: deploy-lib-driver-runs-from-a-fixed-root-copy).
+# shellcheck source-path=SCRIPTDIR source=driver-copy.sh
+. "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/driver-copy.sh"
 PR_NUMBER=73
 MISSING_SHA=0000000000000000000000000000000000000001
 
@@ -96,32 +98,6 @@ absent 'a clean backslash-ended last line passes the bypass scan' "${BYPASSES}" 
 BIG="needle$(printf '\nfiller%.0s' {1..200000})"
 equals 'matches sees a match on line 1 of a big output' "$( (matches x "${BIG}" 'needle') 2>/dev/null | grep -c '^ok ')" 1
 
-# The driver is test-bin/lib/driver, run only from root-owned copies beside the libs it sources; every fake
-# is a committed file under test-bin/<case>/ run by its literal path (decision: deploy-lib-driver-runs-from-a-fixed-root-copy).
-# root_dir <path> <mode>: made if absent; refused unless a real directory, owned by root, with that mode.
-root_dir() {
-    [ -e "$1" ] || [ -L "$1" ] || mkdir -m "$2" -- "$1" || return 1
-    [ ! -L "$1" ] && [ -d "$1" ] && [ "$(stat -c '%u %a' -- "$1")" = "0 $2" ] || { printf 'REFUSED: %s is not a real directory owned by root with mode %s\n' "$1" "$2" >&2; return 1; }
-}
-DRIVER_LIBS='summary.sh resolve.sh ledger.sh preflight.sh cleanup.sh'
-# copy_driver <dir> <mode>: the committed driver and the libs under test, each write after a root_dir check.
-copy_driver() {
-    local f
-    root_dir "$1" "$2" || exit 1
-    install -m 0644 -- "${SCRIPT_DIR}/test-bin/lib/driver" "$1/driver" || exit 1
-    for f in ${DRIVER_LIBS}; do
-        root_dir "$1" "$2" || exit 1
-        install -m 0644 -- "${LIB_DIR}/${f}" "$1/${f}" || exit 1
-    done
-}
-# same_as_committed <dir>: run just before a launch; any byte that differs stops the suite.
-same_as_committed() {
-    local f
-    cmp -s -- "${SCRIPT_DIR}/test-bin/lib/driver" "$1/driver" || { printf 'REFUSED: %s/driver differs from test-bin/lib/driver\n' "$1" >&2; exit 1; }
-    for f in ${DRIVER_LIBS}; do
-        cmp -s -- "${LIB_DIR}/${f}" "$1/${f}" || { printf 'REFUSED: %s/%s differs from %s/%s\n' "$1" "${f}" "${LIB_DIR}" "${f}" >&2; exit 1; }
-    done
-}
 root_dir /srv/deploy-test 755 || exit 1
 root_dir /srv/deploy-test/es-driver 700 || exit 1
 rm -f -- /srv/deploy-test/es-driver/driver /srv/deploy-test/es-driver/summary.sh /srv/deploy-test/es-driver/resolve.sh \
@@ -425,13 +401,6 @@ absent 'and nothing resolves' "${OUT}" 'RESOLVED #73'
 SRC_TEST_CASES='src-app-owned src-lib-app-owned src-group-writable src-symlink src-old-command'
 # shellcheck disable=SC2086
 printf 'skip %s src-* cases dropped from this suite, run as nobody by src-test.sh: %s\n' "$(printf '%s\n' ${SRC_TEST_CASES} | grep -c .)" "${SRC_TEST_CASES}"
-# src_case <case>: a fresh /srv/deploy-test/es-src-cases/<case>, wiped only after root_dir has checked it.
-src_case() {
-    root_dir /srv/deploy-test/es-src-cases 755 || exit 1
-    root_dir "/srv/deploy-test/es-src-cases/$1" 755 || exit 1
-    rm -rf -- "/srv/deploy-test/es-src-cases/$1" || exit 1
-    root_dir "/srv/deploy-test/es-src-cases/$1" 755 || exit 1
-}
 
 fixture src-root-700
 src_case src-root-700
