@@ -320,7 +320,7 @@ run_lib() {
         DEPLOY_SUCCEEDED="${SUCCEEDED_ENV:+1}" \
         DEPLOY_LOG_DIR="${LOG_DIR_SEAM-${LOGS}}" \
         DEPLOY_LOG_ROOT="${LOG_DIR_SEAM+${CASE}/logroot}" \
-        bash --"${DRIVER_DIR:-${CASE_LIB}}/driver.sh" 2>&1)"
+        bash -- "${DRIVER_DIR:-${CASE_LIB}}/driver.sh" 2>&1)"
     RC=$?
     LOGFILE="$(find "${LOGS}" "${CASE}/logroot" -name '*.log' -printf '%T@ %p\n' 2>/dev/null \
         | sort -rn | head -1 | cut -d' ' -f2-)"
@@ -2105,18 +2105,20 @@ live_git_unsealed() {
         /^[[:space:]]*#/ { next }
         {
             line = $0
-            gsub(/deploy_live_git(_config)? [a-z_0-9]+ "(\$GIT|\$\{GIT-\}|\$\{WT_GIT-\}|\$\{DEPLOY_GIT_AS:-git-as\} \$user)"( -C "\$(ROOT|wt|real)")?/, "", line)
+            gsub(/deploy_live_git(_config)? [a-z_0-9]+ "(\$GIT|\$\{GIT-\}|\$\{WT_GIT-\})?"( -C "\$(ROOT|wt|real)")?/, "", line)
+            sub(/^deploy_git_as_app\(\) \{ deploy_git_bounded "\$\{DEPLOY_GIT_AS:-git-as\}" "\$\(deploy_app_user\)" "\$@"; \}$/, "", line)
             sub(/git=\("\$\{DEPLOY_GIT_AS:-git-as\}" "\$\(deploy_compose_user "\$1"\)" -C "\$1" "\$\{DEPLOY_COMPOSE_LIVE_GIT_SEAM\[@\]\}"\)/, "", line)
-            if (line ~ /\$GIT([^_A-Za-z0-9]|$)|\$\{GIT[-:}]|\$WT_GIT([^_A-Za-z0-9]|$)|\$\{WT_GIT[-:}]|DEPLOY_GIT_AS|git-as|-C "?\$\{?ROOT/)
+            if (line ~ /\$GIT([^_A-Za-z0-9]|$)|\$\{GIT[-:}]|\$WT_GIT([^_A-Za-z0-9]|$)|\$\{WT_GIT[-:}]|DEPLOY_GIT_AS|git-as|deploy_git_as_app|-C "?\$\{?ROOT/)
                 printf "%s:%d: %s\n", FILENAME, FNR, $0
         }' "$@"
 }
 equals 'every git on the live checkout in the lib goes through deploy_live_git' \
     "$(live_git_unsealed "${LIB_DIR}"/{summary,resolve,ledger,preflight,cleanup,compose,literal,ownership,base,config-cache,judge}.sh 2>&1)" ''
 printf '%s\n' 'probe() {' '    deploy_git_or_refuse $GIT rev-parse HEAD' '    deploy_git_bounded ${WT_GIT-} -C "$wt" status' \
-    '    "${DEPLOY_GIT_AS:-git-as}" "$u" -C "$ROOT" log' '    deploy_live_git deploy_git_or_refuse "$GIT" fetch origin' '}' >"${WORK}/live-git-probe.sh"
+    '    "${DEPLOY_GIT_AS:-git-as}" "$u" -C "$ROOT" log' '    deploy_git_as_app -C "$wt" status' \
+    '    deploy_live_git deploy_git_or_refuse "$GIT" fetch origin' '    deploy_live_git deploy_git_as_app "" -C "$ROOT" log' '}' >"${WORK}/live-git-probe.sh"
 equals 'and the pin names each bare live git in a planted file, and not the seam call beside them' \
-    "$(live_git_unsealed "${WORK}/live-git-probe.sh" 2>&1 | cut -d: -f2 | tr '\n' ' ')" '2 3 4 '
+    "$(live_git_unsealed "${WORK}/live-git-probe.sh" 2>&1 | cut -d: -f2 | tr '\n' ' ')" '2 3 4 5 '
 
 # A replace ref in the live checkout swaps the content a plain git reads; the seam reads the real commit.
 fixture live-git-no-replace

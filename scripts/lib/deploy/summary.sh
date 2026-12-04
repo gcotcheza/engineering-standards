@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-04 sha256:3f745de7d115dec37e726ed7c3f43b6569db8c89dffe9ed7989c714864223256
+# fleet-deploy-lib 2026-12-04 sha256:097b79593d67d9feb56d9fba1e1b1f89a022455940b2870e25b5a2917f0af0c8
 # shellcheck shell=bash
 # Root runs a deploy only from files root alone can write, never from inside ROOT: no switch turns
 # this off, and fleet-deploy's export passes it. docs/DECISIONS.md (backlog 317)
@@ -113,16 +113,18 @@ deploy_live_git_config() {
     "$run" $words "${at[@]}" config "$@"
 }
 
+# A deploy_live_git runner: git-as and the app user reach deploy_git_bounded as two words, never split.
+deploy_git_as_app() { deploy_git_bounded "${DEPLOY_GIT_AS:-git-as}" "$(deploy_app_user)" "$@"; }
+
 # The live commit, read by git as the app user through git-as: root opens nothing under ROOT/.git.
 # Returns 1 when HEAD names no main sha, and git's 124 or 137 when git did not answer.
 deploy_head_file() {
-    local user rc=0
-    user=$(deploy_app_user)
+    local rc=0
     deploy_git_plain "$ROOT/.git" || return 1
-    deploy_live_git deploy_git_bounded "${DEPLOY_GIT_AS:-git-as} $user" -C "$ROOT" symbolic-ref -q HEAD || rc=$?
+    deploy_live_git deploy_git_as_app "" -C "$ROOT" symbolic-ref -q HEAD || rc=$?
     [ "$rc" = 0 ] || { [ -n "$DEPLOY_GIT_ERR" ] || rc=1; return "$rc"; }
     [ "$DEPLOY_GIT_OUT" = refs/heads/main ] || return 1
-    deploy_live_git deploy_git_bounded "${DEPLOY_GIT_AS:-git-as} $user" -C "$ROOT" rev-parse --verify -q 'refs/heads/main^{commit}' || rc=$?
+    deploy_live_git deploy_git_as_app "" -C "$ROOT" rev-parse --verify -q 'refs/heads/main^{commit}' || rc=$?
     [ "$rc" = 0 ] || { [ -n "$DEPLOY_GIT_ERR" ] || rc=1; return "$rc"; }
     printf '%s' "$DEPLOY_GIT_OUT"
 }
