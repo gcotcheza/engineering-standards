@@ -308,7 +308,8 @@ R_TMP="${WORK}/no-such-tmp"; rrun "${RT}"
 contains 'check: a mktemp that fails refuses' "${OUT}" "REFUSED: root_owned_check: mktemp failed, so not one path under ${RT} was counted"$'\nRC=1'
 absent 'check: and names no path' "${OUT}" "${RT}/a"
 if root_only_case 'check: the remedy names the owner of the tree'; then
-    chown -hR nobody:nogroup "${RT}"; chown -h root "${RT}/a/sub/f"
+    # Deepest first (-depth), every path but f, which stays root's: no chown goes through a directory nobody owns.
+    find -P "${RT}" -depth ! -path "${RT}/a/sub/f" -exec chown -h nobody:nogroup -- {} +
     rrun "${RT}"
     contains 'check: one root-owned file refuses as one path' "${OUT}" "REFUSED: root_owned_check: 1 path(s) under ${RT} are owned by root:"$'\n'"${RT}/a/sub/f"$'\n'
     contains 'check: the remedy names the owner to write as' "${OUT}" 'runuser -u nobody -- '
