@@ -19,7 +19,9 @@ nobody-bound      driver-copy.sh.nobody-bound: as_nobody's /usr/bin/timeout 60 d
 swap-fails        driver-copy.sh.swap-fails: swap_in returns 1 without swapping. The `|| fail` liveness checks are
                   assertions, so deleting one cannot go red; this mutant falsifies what they assert instead.
                   Red: 'build hash: the swap happened'; (compose-test) 'env value: the swap happened',
-                  'cache: the swap happened (rootowned)', 'cache: the swap happened (rootmissed)'.
+                  'cache: the swap happened (rootowned)', 'cache: the swap happened (rootmissed)'. With no swap,
+                  each window's nobody writes land in the real tree, so later rows of those cases go red as well,
+                  e.g. 'env value: read as the app user' and 'build hash: nobody could not plant its link'.
 link-skip         config-cache-test.sh.link-skip: hand_over's [ ! -L bootstrap/cache ] skip deleted, so root's chown -h
                   of config.php resolves through linkdir's linked cache. Runs config-cache-test.sh.
                   Red (config-cache-test): 'hand_over chowns nothing through a linked cache directory' (54322:54322
