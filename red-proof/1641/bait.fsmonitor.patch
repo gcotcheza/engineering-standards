@@ -1,0 +1,7 @@
+--- a/scripts/lib/deploy/test-bin/bait/fsmonitor
++++ b/scripts/lib/deploy/test-bin/bait/fsmonitor
+@@ -1,4 +1,3 @@
+ #!/bin/sh
+ # Copied where a config names core.fsmonitor; each run leaves a mark at <its own path>-ran.
+-printf '%s\n' "$*" >>"$0-ran"
+ exit 1

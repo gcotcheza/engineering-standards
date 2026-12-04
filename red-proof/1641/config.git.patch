@@ -1,0 +1,10 @@
+--- a/scripts/lib/deploy/test-bin/config/git
++++ b/scripts/lib/deploy/test-bin/config/git
+@@ -6,7 +6,6 @@
+     *' config --name-only --get-regexp '*|*' config --show-origin --get '*)
+         n=$(( $(cat "$d/config-reads" 2>/dev/null || echo 0) + 1 ))
+         printf '%s\n' "$n" >"$d/config-reads"
+-        answer=$(sed -n "s/^$n://p" "$d/config-at")
+         [ -n "$answer" ] || exec git "$@"
+         [ "$answer" != fail ] || { echo 'fatal: the fixture config read failed' >&2; exit 128; }
+         [ "$answer" != unset ] || exit 1

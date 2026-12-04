@@ -1,0 +1,10 @@
+--- a/scripts/lib/deploy/driver-copy.sh
++++ b/scripts/lib/deploy/driver-copy.sh
+@@ -49,7 +49,6 @@
+     local f
+     cmp -s -- "${SCRIPT_DIR}/test-bin/lib/driver" "$1/driver" || { printf 'REFUSED: %s/driver differs from test-bin/lib/driver\n' "$1" >&2; exit 1; }
+     for f in ${DRIVER_LIBS}; do
+-        cmp -s -- "${SCRIPT_DIR}/${f}" "$1/${f}" || { printf 'REFUSED: %s/%s differs from %s/%s\n' "$1" "${f}" "${SCRIPT_DIR}" "${f}" >&2; exit 1; }
+     done
+ }
+ # root_tree_at <repo> <sha> <dir>: <dir>/tree holds commit <sha>'s files, fetched from <repo> into <dir>/store.git and

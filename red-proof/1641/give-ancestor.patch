@@ -1,0 +1,11 @@
+--- a/scripts/lib/deploy/src-test.sh
++++ b/scripts/lib/deploy/src-test.sh
+@@ -23,7 +23,7 @@
+     for p; do
+         case "${p}" in /srv/deploy-test/es-src-cases/*) ;; *) printf 'REFUSED: %s is outside es-src-cases\n' "${p}" >&2; exit 1 ;; esac
+         case "${p}/" in */../*) printf 'REFUSED: %s has a .. part\n' "${p}" >&2; exit 1 ;; esac
+-        a=/srv/deploy-test/es-src-cases rest=${p#/srv/deploy-test/es-src-cases/}
++        a=${p%/*} rest=${p##*/}
+         while :; do
+             if [ -L "${a}" ] || [ "$(stat -c %u -- "${a}" 2>/dev/null)" != 0 ]; then printf 'REFUSED: %s is in a directory root does not own\n' "${p}" >&2; exit 1; fi
+             case "${rest}" in */*) a="${a}/${rest%%/*}" rest=${rest#*/} ;; *) break ;; esac

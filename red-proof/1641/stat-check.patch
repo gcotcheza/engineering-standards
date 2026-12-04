@@ -1,0 +1,13 @@
+--- a/scripts/lib/deploy/driver-copy.sh
++++ b/scripts/lib/deploy/driver-copy.sh
+@@ -9,10 +9,6 @@
+ # root_dir <path> <mode>: made if absent; refused unless a real directory, owned by root, with that mode.
+ root_dir() {
+     [ -e "$1" ] || [ -L "$1" ] || mkdir -m "$2" -- "$1" || return 1
+-    if [ -L "$1" ] || [ ! -d "$1" ] || [ "$(stat -c '%u %a' -- "$1")" != "0 $2" ]; then
+-        printf 'REFUSED: %s is not a real directory owned by root with mode %s\n' "$1" "$2" >&2
+-        return 1
+-    fi
+ }
+ # root_lock <path>: made empty with mode 600 if absent; refused unless a regular file, owned by root, with mode 600.
+ root_lock() {

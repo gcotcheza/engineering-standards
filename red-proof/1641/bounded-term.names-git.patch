@@ -1,0 +1,7 @@
+--- a/scripts/lib/deploy/test-bin/bounded-term/names-git
++++ b/scripts/lib/deploy/test-bin/bounded-term/names-git
+@@ -1,4 +1,3 @@
+ #!/bin/bash
+ # Writes where its stdout and stderr go to the file named in $1, then hangs.
+-readlink /proc/$$/fd/1 /proc/$$/fd/2 >"$1"
+ exec sleep 600

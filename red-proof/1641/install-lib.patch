@@ -1,0 +1,11 @@
+--- a/scripts/lib/deploy/driver-copy.sh
++++ b/scripts/lib/deploy/driver-copy.sh
+@@ -41,7 +41,7 @@
+     install -m 0644 -- "${SCRIPT_DIR}/test-bin/lib/driver" "$1/driver" || exit 1
+     for f in ${DRIVER_LIBS}; do
+         root_dir "$1" "$2" || exit 1
+-        install -m 0644 -- "${SCRIPT_DIR}/${f}" "$1/${f}" || exit 1
++        install -m 0644 -- "${LIB_DIR}/${f}" "$1/${f}" || exit 1
+     done
+ }
+ # same_as_committed <dir>: run just before a launch; any byte that differs from the files beside this one stops the suite.

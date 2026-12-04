@@ -1,0 +1,10 @@
+--- a/scripts/lib/deploy/driver-copy.sh
++++ b/scripts/lib/deploy/driver-copy.sh
+@@ -31,7 +31,6 @@
+     holder="$(tr '\0' '\n' <"/proc/${PPID}/cmdline" 2>/dev/null)"
+     [ "$(readlink -- "/proc/${PPID}/exe")" = /usr/bin/flock ] && grep -qxF -- "${DRIVER_LOCK}" <<<"${holder}" && return 0
+     printf 'waiting up to an hour for %s: one root run of the deploy-lib tests at a time\n' "${DRIVER_LOCK}" >&2
+-    exec /usr/bin/flock -o -w 3600 "${DRIVER_LOCK}" bash -- "$@"
+ }
+ # copy_driver <dir> <mode>: the committed driver and the libs beside this file, each write after a root_dir check.
+ # Never from LIB_DIR: it may be a copy a uid-65534 process can edit at any moment.

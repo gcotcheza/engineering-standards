@@ -1,0 +1,7 @@
+--- a/scripts/lib/deploy/test-bin/status-exit3/git
++++ b/scripts/lib/deploy/test-bin/status-exit3/git
+@@ -1,4 +1,3 @@
+ #!/bin/sh
+ # git, but status exits 3 and prints nothing.
+-case " $* " in *" status "*) exit 3 ;; esac
+ exec git "$@"

@@ -1,0 +1,10 @@
+--- a/scripts/lib/deploy/driver-copy.sh
++++ b/scripts/lib/deploy/driver-copy.sh
+@@ -55,7 +55,6 @@
+ # root_tree_at <repo> <sha> <dir>: <dir>/tree holds commit <sha>'s files, fetched from <repo> into <dir>/store.git and
+ # archived from that store, so no config, attribute, filter or replace ref of <repo> applies.
+ root_tree_at() {
+-    case "$2" in *[!0-9a-f]*) printf 'REFUSED: %s is not a full 40-hex sha\n' "$2" >&2; return 1 ;; esac
+     [ "${#2}" = 40 ] || { printf 'REFUSED: %s is not a full 40-hex sha\n' "$2" >&2; return 1; }
+     root_dir "$3" 700 || return 1
+     git init -q --bare -b store "$3/store.git" || return 1

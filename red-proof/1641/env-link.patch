@@ -1,0 +1,11 @@
+--- a/scripts/lib/deploy/compose-test.sh
++++ b/scripts/lib/deploy/compose-test.sh
+@@ -311,7 +311,7 @@
+ 
+ # B4: a value from the app's .env is read as the app user, never through root's eyes.
+ if root_only_case 'env value: read as the app user (sudo)'; then
+-    env_link_root_only() { as_nobody rm -f -- "${CROOT}/.env" && as_nobody ln -s -- "${CF}/root-only" "${CROOT}/.env"; }
++    env_link_root_only() { rm -f -- "${CROOT}/.env" && as_nobody ln -s -- "${CF}/root-only" "${CROOT}/.env"; }
+     cfx env-value; printf 'APP_URL=https://demo.invalid\n' >"${CROOT}/.env"
+     canary_dir "${WORK}/canary-env" .env; CANARY_BEFORE="$(canary "${WORK}/canary-env")"
+     # The window opens at the hand-over and closes just before the first read: any root write between lands in the canary.

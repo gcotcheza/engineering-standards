@@ -1,0 +1,11 @@
+--- a/scripts/check.sh
++++ b/scripts/check.sh
+@@ -246,7 +246,7 @@
+         fail_step 11
+     fi
+     printf -- '--- step 11: test.sh again, reading %s/deploy (owner nobody) as the lib under test ---\n' "${APP_OWNED_LIB}"
+-    DEPLOY_LIB_DIR="${APP_OWNED_LIB}/deploy" bash -- "${lib}/test.sh" || fail_step 11
++    env -u DEPLOY_LIB_DIR bash -- "${APP_OWNED_LIB}/deploy/test.sh" || fail_step 11
+     # The run reads nothing from this tree: its lib is hidden under an empty tmpfs.
+     printf -- '--- step 11: the same again, with %s/scripts/lib/deploy hidden ---\n' "${REPO_ROOT}"
+     DEPLOY_LIB_DIR="${APP_OWNED_LIB}/deploy" unshare --mount --propagation private -- bash -c \

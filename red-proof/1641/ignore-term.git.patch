@@ -1,0 +1,8 @@
+--- a/scripts/lib/deploy/test-bin/ignore-term/git
++++ b/scripts/lib/deploy/test-bin/ignore-term/git
+@@ -1,5 +1,4 @@
+ #!/bin/sh
+ # A git that ignores TERM, so only timeout's KILL ends it.
+-trap "" TERM
+ sleep 600 &
+ wait

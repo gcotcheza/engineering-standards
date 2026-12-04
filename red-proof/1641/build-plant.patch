@@ -1,0 +1,11 @@
+--- a/scripts/lib/deploy/test.sh
++++ b/scripts/lib/deploy/test.sh
+@@ -2330,7 +2330,7 @@
+ swap_in "${BUILD}/assets" "${WORK}/canary-build" || fail 'build hash: the swap happened'
+ # After the hand-over every write into the build runs as nobody; the swap window (driver-copy.sh) shows a root write
+ # as a change to root's canary (decision: root-writes-before-the-hand-over).
+-build_plant() { as_nobody ln -s -- "${CASE}/root-only" "${BUILD}/assets/planted.js"; }
++build_plant() { ln -s -- "${CASE}/root-only" "${BUILD}/assets/planted.js"; }
+ build_append() { as_nobody sh -c 'printf "changed\n" >>"$1"' _ "${BUILD}/assets/app.js"; }
+ build_plant 2>/dev/null
+ build_append 2>/dev/null

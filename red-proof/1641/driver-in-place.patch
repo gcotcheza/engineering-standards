@@ -1,0 +1,11 @@
+--- a/scripts/lib/deploy/test.sh
++++ b/scripts/lib/deploy/test.sh
+@@ -213,7 +213,7 @@
+ run_lib() {
+     lib_env "$1"
+     same_as_committed /srv/deploy-test/es-driver
+-    OUT="$(env "${LIB_ENV[@]}" bash -- /srv/deploy-test/es-driver/driver 2>&1)"
++    OUT="$(env "${LIB_ENV[@]}" bash -- "${SCRIPT_DIR}/test-bin/lib/driver" 2>&1)"
+     RC=$?
+     lib_done
+ }

@@ -1,0 +1,7 @@
+--- a/scripts/lib/deploy/test-bin/bait/post-index-change
++++ b/scripts/lib/deploy/test-bin/bait/post-index-change
+@@ -1,4 +1,3 @@
+ #!/bin/sh
+ # Copied into a hooks folder a tree's config names; each run leaves a mark at <its own path>-ran.
+-printf '%s\n' "$*" >>"$0-ran"
+ exit 0

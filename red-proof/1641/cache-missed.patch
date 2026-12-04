@@ -1,0 +1,10 @@
+--- a/scripts/lib/deploy/compose-test.sh
++++ b/scripts/lib/deploy/compose-test.sh
+@@ -720,6 +720,7 @@
+     contains 'cache: a root-owned cache is refused' "${OUT}" 'REFUSED: config_cache_private: root owns'
+     contains 'cache: and the call exits 1' "${OUT}" 'RC=1'
+     hfx rootmissed 644 root "${WORK}/canary-missed"
++    chown root:root "${CROOT}/bootstrap/cache/config.php"
+     swap_out "${CROOT}/bootstrap"
+     equals 'cache: nothing root writes after the hand-over goes through bootstrap (root-missed)' "$(canary "${WORK}/canary-missed")" "${CANARY_BEFORE}"
+     hcall exec -T app php artisan migrate --force

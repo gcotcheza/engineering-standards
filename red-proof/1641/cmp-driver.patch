@@ -1,0 +1,10 @@
+--- a/scripts/lib/deploy/driver-copy.sh
++++ b/scripts/lib/deploy/driver-copy.sh
+@@ -47,7 +47,6 @@
+ # same_as_committed <dir>: run just before a launch; any byte that differs from the files beside this one stops the suite.
+ same_as_committed() {
+     local f
+-    cmp -s -- "${SCRIPT_DIR}/test-bin/lib/driver" "$1/driver" || { printf 'REFUSED: %s/driver differs from test-bin/lib/driver\n' "$1" >&2; exit 1; }
+     for f in ${DRIVER_LIBS}; do
+         cmp -s -- "${SCRIPT_DIR}/${f}" "$1/${f}" || { printf 'REFUSED: %s/%s differs from %s/%s\n' "$1" "${f}" "${SCRIPT_DIR}" "${f}" >&2; exit 1; }
+     done

@@ -1,0 +1,10 @@
+--- a/scripts/lib/deploy/src-test.sh
++++ b/scripts/lib/deploy/src-test.sh
+@@ -21,7 +21,6 @@
+ give_nobody() {
+     local p a rest
+     for p; do
+-        case "${p}" in /srv/deploy-test/es-src-cases/*) ;; *) printf 'REFUSED: %s is outside es-src-cases\n' "${p}" >&2; exit 1 ;; esac
+         case "${p}/" in */../*) printf 'REFUSED: %s has a .. part\n' "${p}" >&2; exit 1 ;; esac
+         a=/srv/deploy-test/es-src-cases rest=${p#/srv/deploy-test/es-src-cases/}
+         while :; do

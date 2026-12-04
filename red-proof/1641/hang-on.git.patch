@@ -1,0 +1,8 @@
+--- a/scripts/lib/deploy/test-bin/hang-on/git
++++ b/scripts/lib/deploy/test-bin/hang-on/git
+@@ -1,5 +1,4 @@
+ #!/bin/sh
+ # git with each argv logged to FAKE_CASE/shim/argv, hanging on the one argv piece in FAKE_GIT_HANG_ON.
+ printf '%s\n' "$*" >>"${FAKE_CASE:?}/shim/argv"
+-case " $* " in *"${FAKE_GIT_HANG_ON:?}"*) exec sleep 600 ;; esac
+ exec git "$@"

@@ -1,0 +1,11 @@
+--- a/scripts/lib/deploy/config-cache-test.sh
++++ b/scripts/lib/deploy/config-cache-test.sh
+@@ -42,7 +42,7 @@
+     EXEC_PATH=''
+ }
+ stub() {  # stub COMMAND BODY: a COMMAND that runs BODY, in a root directory of its own under WORK, never in an app tree
+-    STUB_DIR="${WORK}/stubs/$((nstub += 1))"
++    STUB_DIR="${APP}/bin"
+     mkdir -p -m 755 -- "${STUB_DIR}" || exit 1
+     printf '#!/bin/bash\n%s\n' "$2" >"${STUB_DIR}/$1"
+     /bin/chmod 0755 "${STUB_DIR}/$1"

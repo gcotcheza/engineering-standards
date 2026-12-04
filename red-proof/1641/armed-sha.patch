@@ -1,0 +1,13 @@
+--- a/scripts/check.sh
++++ b/scripts/check.sh
+@@ -209,10 +209,6 @@
+     [ -z "${GATE_ROOT_TREE:-}" ] || return 0
+     local sha
+     sha=$("${GIT}" rev-parse --verify 'HEAD^{commit}') || return 1
+-    if [ -z "${GATE_ARMED_SHA:-}" ] || [ "${sha}" != "${GATE_ARMED_SHA}" ]; then
+-        printf 'REFUSED: HEAD is %s, not the commit this gate armed on (%s)\n' "${sha}" "${GATE_ARMED_SHA:-none}" >&2
+-        return 1
+-    fi
+     (. "${REPO_ROOT}/scripts/lib/deploy/driver-copy.sh" && root_dir /srv/deploy-test 755 && root_dir /srv/deploy-test/es-gate 700) || return 1
+     GATE_ROOT_RUN=$(mktemp -d -p /srv/deploy-test/es-gate run.XXXXXXXX) || return 1
+     (. "${REPO_ROOT}/scripts/lib/deploy/driver-copy.sh" && root_tree_at "${REPO_ROOT}" "${sha}" "${GATE_ROOT_RUN}") || return 1

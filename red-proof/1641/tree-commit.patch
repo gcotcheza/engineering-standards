@@ -1,0 +1,13 @@
+--- a/scripts/lib/deploy/driver-copy.sh
++++ b/scripts/lib/deploy/driver-copy.sh
+@@ -61,10 +61,6 @@
+     git init -q --bare -b store "$3/store.git" || return 1
+     git --no-replace-objects --git-dir="$3/store.git" fetch -q --no-tags --no-write-fetch-head -- "$1" "$2" || return 1
+     git --no-replace-objects --git-dir="$3/store.git" archive --format=tar -o "$3/head.tar" "$2" || return 1
+-    if [ "$(git get-tar-commit-id <"$3/head.tar")" != "$2" ]; then
+-        printf 'REFUSED: the archive of %s does not name that commit, so no tree is made from it\n' "$2" >&2
+-        return 1
+-    fi
+     mkdir -m 700 -- "$3/tree" || return 1
+     (umask 022 && tar --no-same-owner --no-same-permissions -x -f "$3/head.tar" -C "$3/tree") || return 1
+ }

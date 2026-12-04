@@ -1,0 +1,9 @@
+--- a/scripts/lib/deploy/test-bin/record-head-hangs/git-as
++++ b/scripts/lib/deploy/test-bin/record-head-hangs/git-as
+@@ -1,6 +1,5 @@
+ #!/bin/sh
+ # git-as, except a read of HEAD that never answers.
+-case " $* " in *" symbolic-ref "*) exec sleep 600 ;; esac
+ u=$1
+ shift
+ [ "$1" != -C ] || [ "$(stat -c %U "$2")" = "$u" ] || exit 3

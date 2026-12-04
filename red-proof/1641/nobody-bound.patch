@@ -1,0 +1,11 @@
+--- a/scripts/lib/deploy/driver-copy.sh
++++ b/scripts/lib/deploy/driver-copy.sh
+@@ -78,7 +78,7 @@
+ }
+ # as_nobody <command>…: run as uid 65534 with an empty environment, and ended after 60 s, so nothing a uid-65534
+ # process plants (a FIFO) holds root, or the driver lock, for longer.
+-as_nobody() { /usr/bin/timeout 60 /usr/bin/setpriv --reuid=65534 --regid=65534 --clear-groups /usr/bin/env -i PATH=/usr/bin:/bin "$@"; }
++as_nobody() { /usr/bin/setpriv --reuid=65534 --regid=65534 --clear-groups /usr/bin/env -i PATH=/usr/bin:/bin "$@"; }
+ # swap_in <path> <dir>: as nobody, <path> becomes a link to root's canary <dir>, where a root write through <path>
+ # would land; swap_out <path> puts it back (decision: root-writes-before-the-hand-over).
+ swap_in() { as_nobody mv -- "$1" "$1.real" && as_nobody ln -s -- "$2" "$1"; }

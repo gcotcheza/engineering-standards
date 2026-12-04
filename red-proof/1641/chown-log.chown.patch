@@ -1,0 +1,10 @@
+--- a/scripts/lib/deploy/test-bin/chown-log/chown
++++ b/scripts/lib/deploy/test-bin/chown-log/chown
+@@ -10,7 +10,6 @@
+     case $a in
+         -*) flags="${flags}${a} " ;;
+         *:*) ;;
+-        *) printf '%s|%s\n' "${flags}" "$(cd -P -- "$(dirname -- "$a")" && pwd -P)/${a##*/}" >>"${O_LOG}" ;;
+     esac
+ done
+ printf '%s\n' "$*" >>"${O_LOG}.calls"

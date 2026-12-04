@@ -1,0 +1,10 @@
+--- a/scripts/lib/deploy/test-bin/tree-late/git
++++ b/scripts/lib/deploy/test-bin/tree-late/git
+@@ -3,7 +3,6 @@
+ case " $* " in
+     *" status "*)
+         n=$(cat "${FAKE_CASE:?}/status-calls" 2>/dev/null || echo 0); echo $((n + 1)) >"${FAKE_CASE}/status-calls"
+-        [ "$n" -ge 1 ] && echo " M app/base.txt"
+         exit 0 ;;
+ esac
+ exec /usr/bin/git "$@"

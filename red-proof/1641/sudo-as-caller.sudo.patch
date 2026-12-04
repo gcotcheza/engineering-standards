@@ -1,0 +1,7 @@
+--- a/scripts/lib/deploy/test-bin/sudo-as-caller/sudo
++++ b/scripts/lib/deploy/test-bin/sudo-as-caller/sudo
+@@ -1,4 +1,3 @@
+ #!/bin/sh
+ # sudo -n -u <user> -- <command>, but the command runs as the caller.
+ shift 4
+-exec "$@"

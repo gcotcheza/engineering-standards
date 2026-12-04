@@ -1,0 +1,11 @@
+--- a/scripts/lib/deploy/config-cache-test.sh
++++ b/scripts/lib/deploy/config-cache-test.sh
+@@ -28,7 +28,7 @@
+ # its cached config to CACHE_OWNER (OWNER); root writes nothing in APP afterwards (decision: root-writes-before-the-hand-over).
+ hand_over() {
+     [ "$(id -u)" = 0 ] || return 0
+-    if [ ! -L "${APP}/bootstrap/cache" ] && { [ -L "${APP}/bootstrap/cache/config.php" ] || [ -e "${APP}/bootstrap/cache/config.php" ]; }; then
++    if { [ -L "${APP}/bootstrap/cache/config.php" ] || [ -e "${APP}/bootstrap/cache/config.php" ]; }; then
+         chown -h "${2:-${1:-nobody:nogroup}}" -- "${APP}/bootstrap/cache/config.php" || exit 1
+     fi
+     chown -h "${1:-nobody:nogroup}" -- "${APP}/bootstrap/cache" "${APP}/bootstrap" "${APP}" || exit 1

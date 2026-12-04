@@ -1,0 +1,8 @@
+--- a/scripts/lib/deploy/test-bin/vanish/git
++++ b/scripts/lib/deploy/test-bin/vanish/git
+@@ -1,5 +1,4 @@
+ #!/bin/sh
+ # git, but the worktree FAKE_CASE/wt-pr moves to wt-pr.gone right after a status.
+ /usr/bin/git "$@"; rc=$?
+-case " $* " in *" status "*) mv -- "${FAKE_CASE:?}/wt-pr" "${FAKE_CASE}/wt-pr.gone" ;; esac
+ exit "$rc"

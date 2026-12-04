@@ -1,0 +1,7 @@
+--- a/scripts/lib/deploy/test-bin/readback/git-err
++++ b/scripts/lib/deploy/test-bin/readback/git-err
+@@ -1,4 +1,3 @@
+ #!/bin/sh
+ # A status whose stderr cannot be read back: mode 000 on fd 2, only when it is the lib's own temp file.
+ echo "warning: noise" >&2
+-case $(readlink /proc/$$/fd/2) in /tmp/deploy-git.*) chmod 000 /proc/$$/fd/2 ;; esac

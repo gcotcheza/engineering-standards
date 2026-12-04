@@ -1,0 +1,7 @@
+--- a/scripts/lib/deploy/test-bin/find-late/find
++++ b/scripts/lib/deploy/test-bin/find-late/find
+@@ -1,4 +1,3 @@
+ #!/bin/sh
+ # find, but first names FAKE_CASE/filter as clean filter x in FAKE_CASE/wt-pr's own config.
+-/usr/bin/git -C "${FAKE_CASE:?}/wt-pr" config --worktree filter.x.clean "${FAKE_CASE}/filter"
+ exec /usr/bin/find "$@"

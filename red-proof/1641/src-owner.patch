@@ -1,0 +1,10 @@
+--- a/scripts/lib/deploy/summary.sh
++++ b/scripts/lib/deploy/summary.sh
+@@ -10,7 +10,6 @@
+         f="${d%/}/$(basename -- "$f")"
+         while :; do
+             [ ! -L "$f" ] || { DEPLOY_SRC_ERR="$f is a symlink"; return 1; }
+-            [ "$(stat -L -c %u "$f" 2>/dev/null)" = 0 ] || { DEPLOY_SRC_ERR="$f is not owned by root"; return 1; }
+             (( (8#$(stat -L -c %a "$f" 2>/dev/null || echo 777) & 8#022) == 0 )) || { DEPLOY_SRC_ERR="$f is writable by group or others"; return 1; }
+             [ "$f" != / ] || break
+             f=$(dirname -- "$f")

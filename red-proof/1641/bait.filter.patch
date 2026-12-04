@@ -1,0 +1,7 @@
+--- a/scripts/lib/deploy/test-bin/bait/filter
++++ b/scripts/lib/deploy/test-bin/bait/filter
+@@ -1,4 +1,3 @@
+ #!/bin/sh
+ # Copied where a config names a clean filter; each run leaves a mark at <its own path>-ran.
+-printf '%s\n' "$*" >>"$0-ran"
+ exec cat

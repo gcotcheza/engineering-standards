@@ -1,0 +1,7 @@
+--- a/scripts/lib/deploy/test-bin/worktree-no-head/git
++++ b/scripts/lib/deploy/test-bin/worktree-no-head/git
+@@ -1,4 +1,3 @@
+ #!/bin/sh
+ # git, but worktree list drops every HEAD line.
+-case " $* " in *" worktree list "*) git "$@" | grep -v "^HEAD " ; exit 0 ;; esac
+ exec git "$@"

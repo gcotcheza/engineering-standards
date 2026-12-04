@@ -1,0 +1,7 @@
+--- a/scripts/lib/deploy/test-bin/filter-system/git
++++ b/scripts/lib/deploy/test-bin/filter-system/git
+@@ -1,4 +1,3 @@
+ #!/bin/sh
+ # git, but the scoped config read names one filter, in the system config, and marks FAKE_CASE/filter-system-answered.
+-case " $* " in *" --show-scope "*) printf "system\tfilter.lfs.clean git-lfs clean -- %%f\n"; : >"${FAKE_CASE:?}/filter-system-answered"; exit 0 ;; esac
+ exec git "$@"
