@@ -307,13 +307,28 @@ cfx plain-regular
 crun "${INIT}; deploy_compose up -d"
 contains 'plain: a regular HEAD still reaches git-as and up' "${ARGV}" "git-as demo -C ${CROOT} ${GITC} status"
 
+# swap_in makes <path>, as nobody, a link to root's canary <dir>, where a root write through <path> would land;
+# swap_out puts <path> back (decision: root-writes-before-the-hand-over).
+as_nobody() { setpriv --reuid=65534 --regid=65534 --clear-groups env -i PATH=/usr/bin:/bin "$@"; }
+swap_in() { as_nobody mv -- "$1" "$1.real" && as_nobody ln -s -- "$2" "$1"; }
+swap_out() { as_nobody rm -- "$1" && as_nobody mv -- "$1.real" "$1"; }
+canary_dir() { mkdir -p -m 755 -- "$1/$(dirname -- "$2")" && printf 'canary\n' >"$1/$2" && chown root:nogroup -- "$1/$2" && chmod 640 -- "$1/$2"; }
+canary() { find "$1" -printf '%P %u:%g %m\n' | sort; find "$1" -type f -exec cat -- {} +; }
+
 # B4: a value from the app's .env is read as the app user, never through root's eyes.
 if root_only_case 'env value: read as the app user (sudo)'; then
-    cfx env-value; chown -R nobody "${CF}/www"; chmod 711 "${WORK}" "${CF}"
-    printf 'APP_URL=https://demo.invalid\n' >"${CROOT}/.env"; chown nobody "${CROOT}/.env"
+    env_link_root_only() { as_nobody rm -f -- "${CROOT}/.env" && as_nobody ln -s -- "${CF}/root-only" "${CROOT}/.env"; }
+    cfx env-value; printf 'APP_URL=https://demo.invalid\n' >"${CROOT}/.env"
+    chown -R nobody "${CF}/www"; chmod 711 "${WORK}" "${CF}"
+    canary_dir "${WORK}/canary-env" .env; CANARY_BEFORE="$(canary "${WORK}/canary-env")"
+    swap_in "${CROOT}" "${WORK}/canary-env"
+    env_link_root_only 2>/dev/null
+    swap_out "${CROOT}"
+    equals 'env value: nothing root writes after the hand-over goes through the app tree' "$(canary "${WORK}/canary-env")" "${CANARY_BEFORE}"
     crun 'printf "VAL=%s\n" "$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL)"'
     contains 'env value: read as the app user' "${OUT}" 'VAL=https://demo.invalid'
-    rm -f "${CROOT}/.env"; printf 'APP_URL=root-only\n' >"${CF}/root-only"; chmod 600 "${CF}/root-only"; ln -s "${CF}/root-only" "${CROOT}/.env"
+    printf 'APP_URL=root-only\n' >"${CF}/root-only"; chmod 600 "${CF}/root-only"
+    env_link_root_only || fail 'env value: nobody could not link its .env to the root-only file'
     crun 'printf "VAL=%s\n" "$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL)"'
     contains 'env value: a link to a root-only file refuses' "${OUT}" "REFUSED: ${CROOT}/.env could not be read as nobody (sudo)"
     absent 'env value: and never its content' "${OUT}" 'root-only'
@@ -625,13 +640,16 @@ hcall() { # hcall ARGS…: a direct run of compose ARGS; OUT ends with RC=, CACH
         bash -- "${CRUN}/scripts/lib/deploy/compose.sh" run "${CROOT}" "${CDOCKER}" "${CENV}" docker-compose.yml -- "$@" 2>&1; printf 'RC=%s\n' "$?")"
     CACHE_MODE="$(stat -c %a -- "${CROOT}/bootstrap/cache/config.php" 2>&1)"
 }
-hfx() { # hfx NAME MODE: a fixture whose app tree holds a cached config at MODE, owned by nobody when root builds it
+hfx() { # hfx NAME MODE [root]: a fixture whose app tree holds a cached config at MODE; root hands the tree to nobody
+    # deepest first, so no chown goes through a directory nobody owns, and with root the cached config stays root's
     cfx "cache-$1"
     mkdir -p "${CROOT}/bootstrap/cache"
     printf '<?php return [];\n' >"${CROOT}/bootstrap/cache/config.php"
     chmod "$2" "${CROOT}/bootstrap/cache/config.php"
-    [ "$(id -u)" != 0 ] || chown -R nobody:nogroup "${CROOT}/bootstrap"
-    [ "$(id -u)" != 0 ] || { chown nobody:nogroup "${CROOT}"; chmod 711 "${WORK}"; }
+    if [ "$(id -u)" = 0 ]; then
+        [ "${3:-}" = root ] || chown -h nobody:nogroup "${CROOT}/bootstrap/cache/config.php"
+        chown -h nobody:nogroup "${CROOT}/bootstrap/cache" "${CROOT}/bootstrap" "${CROOT}"; chmod 711 "${WORK}"
+    fi
 }
 hfx cc 644; hcall exec -T app php artisan config:cache
 equals 'cache: exec artisan config:cache leaves the cache' "${CACHE_MODE}" 600
@@ -695,10 +713,20 @@ hfx dockerfails 644; : >"${CF}/bin/exec-fails"; hcall exec -T app php artisan co
 contains "cache: a failed config:cache keeps docker's exit code" "${OUT}" 'RC=3'
 equals 'cache: and the cache is left as it was' "${CACHE_MODE}" 644
 if root_only_case 'cache: a root-owned cache fails the call'; then
-    hfx rootowned 644; chown root:root "${CROOT}/bootstrap/cache/config.php"; hcall exec -T app php artisan config:cache
+    hfx rootowned 644 root
+    canary_dir "${WORK}/canary-owned" cache/config.php; CANARY_BEFORE="$(canary "${WORK}/canary-owned")"
+    swap_in "${CROOT}/bootstrap" "${WORK}/canary-owned"
+    swap_out "${CROOT}/bootstrap"
+    equals 'cache: nothing root writes after the hand-over goes through bootstrap (root-owned)' "$(canary "${WORK}/canary-owned")" "${CANARY_BEFORE}"
+    hcall exec -T app php artisan config:cache
     contains 'cache: a root-owned cache is refused' "${OUT}" 'REFUSED: config_cache_private: root owns'
     contains 'cache: and the call exits 1' "${OUT}" 'RC=1'
-    hfx rootmissed 644; chown root:root "${CROOT}/bootstrap/cache/config.php"; hcall exec -T app php artisan migrate --force
+    hfx rootmissed 644 root
+    canary_dir "${WORK}/canary-missed" cache/config.php; CANARY_BEFORE="$(canary "${WORK}/canary-missed")"
+    swap_in "${CROOT}/bootstrap" "${WORK}/canary-missed"
+    swap_out "${CROOT}/bootstrap"
+    equals 'cache: nothing root writes after the hand-over goes through bootstrap (root-missed)' "$(canary "${WORK}/canary-missed")" "${CANARY_BEFORE}"
+    hcall exec -T app php artisan migrate --force
     contains 'cache: a root-owned cache after any call is refused' "${OUT}" 'REFUSED: config_cache_private: root owns'
     contains 'cache: and that call exits 1' "${OUT}" 'RC=1'
 fi

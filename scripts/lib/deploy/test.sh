@@ -2276,38 +2276,53 @@ equals 'refused rollbacks: no record row' "$(rows "${CASE}/records/root.record")
 
 # --- 6c. the build hash: read as the app user, and never through a link (card 363) -----
 fixture build-hash
-BUILD="${CASE}/build"
-mkdir -p "${BUILD}/assets"
-printf '{}\n' >"${BUILD}/manifest.json"
-printf 'app\n' >"${BUILD}/assets/app.js"
+BUILD="${CASE}/build" BUILD_ROOT_FILE="${CASE}/build-root-file" BUILD_PRIVATE="${CASE}/build-private"
+for b in "${BUILD}" "${BUILD_ROOT_FILE}" "${BUILD_PRIVATE}"; do
+    mkdir -p "${b}/assets" && printf '{}\n' >"${b}/manifest.json" && printf 'app\n' >"${b}/assets/app.js" || exit 1
+done
+printf 'root only\n' >"${CASE}/root-only"
+chmod 600 "${CASE}/root-only"
+cp "${CASE}/root-only" "${BUILD_ROOT_FILE}/assets/root.js"
+mkdir -m 700 "${BUILD_PRIVATE}/private"
+printf 'x\n' >"${BUILD_PRIVATE}/private/x.js"
 chmod 711 "${WORK}" "${CASE}"
 chown -R nobody:nogroup "${BUILD}"
-build_hash() { APP_USER_SEAM=nobody; run_lib 'h=$(deploy_build_hash "'"${BUILD}"'"); printf "RC=%s HASH=%s\n" "$?" "$h" >&3'; }
+# Deepest first, so no chown goes through a directory nobody owns; root.js and private/ stay root's.
+for b in "${BUILD_ROOT_FILE}" "${BUILD_PRIVATE}"; do chown -h nobody:nogroup "${b}/assets/app.js" "${b}/manifest.json" "${b}/assets" "${b}"; done
+# After the hand-over every write into the build runs as nobody; swap_in and swap_out make the window a root write
+# would land in, root's canary (decision: root-writes-before-the-hand-over).
+as_nobody() { setpriv --reuid=65534 --regid=65534 --clear-groups env -i PATH=/usr/bin:/bin "$@"; }
+swap_in() { as_nobody mv -- "$1" "$1.real" && as_nobody ln -s -- "$2" "$1"; }
+swap_out() { as_nobody rm -- "$1" && as_nobody mv -- "$1.real" "$1"; }
+canary_dir() { mkdir -p -m 755 -- "$1/$(dirname -- "$2")" && printf 'canary\n' >"$1/$2" && chown root:nogroup -- "$1/$2" && chmod 640 -- "$1/$2"; }
+canary() { find "$1" -printf '%P %u:%g %m\n' | sort; find "$1" -type f -exec cat -- {} +; }
+build_plant() { as_nobody ln -s -- "${CASE}/root-only" "${BUILD}/assets/planted.js"; }
+build_append() { as_nobody sh -c 'printf "changed\n" >>"$1"' _ "${BUILD}/assets/app.js"; }
+canary_dir "${WORK}/canary-build" app.js; CANARY_BEFORE="$(canary "${WORK}/canary-build")"
+swap_in "${BUILD}/assets" "${WORK}/canary-build"
+build_plant 2>/dev/null
+build_append 2>/dev/null
+swap_out "${BUILD}/assets"
+equals 'build hash: nothing root writes after the hand-over goes through the build' "$(canary "${WORK}/canary-build")" "${CANARY_BEFORE}"
+build_hash() { APP_USER_SEAM=nobody; run_lib 'h=$(deploy_build_hash "'"${1:-${BUILD}}"'"); printf "RC=%s HASH=%s\n" "$?" "$h" >&3'; }
 build_hash
 HASH_BEFORE="${OUT}"
 matches 'build hash: a build the app user can read hashes to one sha256' "${OUT}" '^RC=0 HASH=[0-9a-f]{64}$'
 build_hash
 equals 'build hash: the same build hashes the same' "${OUT}" "${HASH_BEFORE}"
-printf 'root only\n' >"${CASE}/root-only"
-chmod 600 "${CASE}/root-only"
-ln -s "${CASE}/root-only" "${BUILD}/assets/planted.js"
+build_plant || fail 'build hash: nobody could not plant its link'
 build_hash
 equals 'build hash: a link to a root-only file is neither followed nor hashed' "${OUT}" "${HASH_BEFORE}"
-rm -f "${BUILD}/assets/planted.js"
-printf 'changed\n' >>"${BUILD}/assets/app.js"
+as_nobody rm -f -- "${BUILD}/assets/planted.js"
+build_append || fail 'build hash: nobody could not change its own file'
 build_hash
 matches 'build hash: a changed file changes the hash' "${OUT}" '^RC=0 HASH=[0-9a-f]{64}$'
 absent 'build hash: and it is not the old one' "${OUT}" "${HASH_BEFORE#RC=0 HASH=}"
-cp "${CASE}/root-only" "${BUILD}/assets/root.js"
-build_hash
+build_hash "${BUILD_ROOT_FILE}"
 matches 'build hash: a file the app user cannot read refuses' "${OUT}" '^RC=1 HASH=$'
-contains 'build hash: and says so' "$(cat "${LOGFILE}")" "REFUSED: ${BUILD} could not be hashed as nobody, so no build is named"
-rm -f "${BUILD}/assets/root.js"
-mkdir -m 700 "${BUILD}/private"
-printf 'x\n' >"${BUILD}/private/x.js"
-build_hash
+contains 'build hash: and says so' "$(cat "${LOGFILE}")" "REFUSED: ${BUILD_ROOT_FILE} could not be hashed as nobody, so no build is named"
+build_hash "${BUILD_PRIVATE}"
 matches 'build hash: a directory the app user cannot list refuses' "${OUT}" '^RC=1 HASH=$'
-rm -rf -- "${BUILD:?}/private"
 build_hash
 matches 'build hash: back to readable, it hashes again' "${OUT}" '^RC=0 HASH=[0-9a-f]{64}$'
 APP_USER_SEAM=nobody
