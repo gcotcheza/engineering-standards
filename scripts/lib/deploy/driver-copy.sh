@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The root copies test.sh and src-test.sh run the driver from, and the lock their root runs take turns on
-# (decision: deploy-lib-driver-runs-from-a-fixed-root-copy).
+# The root copies test.sh and src-test.sh run the driver from, the lock their root runs take turns on, and the
+# root tree check.sh runs them from (decision: deploy-lib-driver-runs-from-a-fixed-root-copy).
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 LIB_DIR="${DEPLOY_LIB_DIR:-${SCRIPT_DIR}}"
 DRIVER_LIBS='summary.sh resolve.sh ledger.sh preflight.sh cleanup.sh'
@@ -33,23 +33,40 @@ under_driver_lock() {
     printf 'waiting up to an hour for %s: one root run of the deploy-lib tests at a time\n' "${DRIVER_LOCK}" >&2
     exec flock -o -w 3600 "${DRIVER_LOCK}" bash -- "$@"
 }
-# copy_driver <dir> <mode>: the committed driver and the libs under test, each write after a root_dir check.
+# copy_driver <dir> <mode>: the committed driver and the libs beside this file, each write after a root_dir check.
+# Never from LIB_DIR: it may be a copy a uid-65534 process can edit at any moment.
 copy_driver() {
     local f
     root_dir "$1" "$2" || exit 1
     install -m 0644 -- "${SCRIPT_DIR}/test-bin/lib/driver" "$1/driver" || exit 1
     for f in ${DRIVER_LIBS}; do
         root_dir "$1" "$2" || exit 1
-        install -m 0644 -- "${LIB_DIR}/${f}" "$1/${f}" || exit 1
+        install -m 0644 -- "${SCRIPT_DIR}/${f}" "$1/${f}" || exit 1
     done
 }
-# same_as_committed <dir>: run just before a launch; any byte that differs stops the suite.
+# same_as_committed <dir>: run just before a launch; any byte that differs from the files beside this one stops the suite.
 same_as_committed() {
     local f
     cmp -s -- "${SCRIPT_DIR}/test-bin/lib/driver" "$1/driver" || { printf 'REFUSED: %s/driver differs from test-bin/lib/driver\n' "$1" >&2; exit 1; }
     for f in ${DRIVER_LIBS}; do
-        cmp -s -- "${LIB_DIR}/${f}" "$1/${f}" || { printf 'REFUSED: %s/%s differs from %s/%s\n' "$1" "${f}" "${LIB_DIR}" "${f}" >&2; exit 1; }
+        cmp -s -- "${SCRIPT_DIR}/${f}" "$1/${f}" || { printf 'REFUSED: %s/%s differs from %s/%s\n' "$1" "${f}" "${SCRIPT_DIR}" "${f}" >&2; exit 1; }
     done
+}
+# root_tree_at <repo> <sha> <dir>: <dir>/tree holds commit <sha>'s files, fetched from <repo> into <dir>/store.git and
+# archived from that store, so no config, attribute, filter or replace ref of <repo> applies.
+root_tree_at() {
+    case "$2" in *[!0-9a-f]*) printf 'REFUSED: %s is not a full 40-hex sha\n' "$2" >&2; return 1 ;; esac
+    [ "${#2}" = 40 ] || { printf 'REFUSED: %s is not a full 40-hex sha\n' "$2" >&2; return 1; }
+    root_dir "$3" 700 || return 1
+    git init -q --bare -b store "$3/store.git" || return 1
+    git --no-replace-objects --git-dir="$3/store.git" fetch -q --no-tags --no-write-fetch-head -- "$1" "$2" || return 1
+    git --no-replace-objects --git-dir="$3/store.git" archive --format=tar -o "$3/head.tar" "$2" || return 1
+    if [ "$(git get-tar-commit-id <"$3/head.tar")" != "$2" ]; then
+        printf 'REFUSED: the archive of %s does not name that commit, so no tree is made from it\n' "$2" >&2
+        return 1
+    fi
+    mkdir -m 700 -- "$3/tree" || return 1
+    (umask 022 && tar --no-same-owner --no-same-permissions -x -f "$3/head.tar" -C "$3/tree") || return 1
 }
 # src_case <case>: a fresh /srv/deploy-test/es-src-cases/<case>, wiped only after root_dir has checked it.
 src_case() {

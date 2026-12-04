@@ -20,9 +20,9 @@
 #   9) shellcheck, style severity, in the pinned image — a missing image is a
 #      loud failure here, never a silent skip (C9)
 #  10) scripts/gate-image-tags-test.sh, the T9 image-tag check's own test
-#  11) the vendored deploy library's own test.sh (scripts/lib/deploy/test.sh), three times: from
-#      this tree, from a copy owned by nobody, then from that copy with this tree's lib hidden; 11b) its
-#      src-test.sh, the self-location refusals run as nobody (step 11 runs both)
+#  11) the vendored deploy library's own test.sh, three times, always from a root 0700 tree archived from the armed
+#      commit: alone, reading a copy owned by nobody (never running it), then again with this tree's lib hidden;
+#      11b) its src-test.sh from that tree, the self-location refusals run as nobody (step 11 runs both)
 #  12) scripts/decisions-check-test.sh and decisions-rollup-test.sh, W7's fixtures
 #  13) scripts/gate-run-test.sh, gate-run.sh's planted attacks, against a throwaway repo and a fake docker
 #
@@ -86,6 +86,7 @@ esac
 cleanup() {
     local code=$?
     [ -z "${APP_OWNED_LIB:-}" ] || rm -rf -- "${APP_OWNED_LIB}"
+    [ -z "${GATE_ROOT_RUN:-}" ] || rm -rf -- "${GATE_ROOT_RUN}"
     if [ "${FULL_RUN}" -eq 1 ]; then
         gate_ledger_record ci "${code}" -
     else
@@ -202,36 +203,61 @@ step_10() {
     "${REPO_ROOT}/scripts/gate-image-tags-test.sh" || fail_step 10
 }
 
+# gate_root_tree: the armed commit's files in a root 0700 tree under /srv/deploy-test/es-gate, made once;
+# steps 11 and 11b run nothing else (decision: deploy-lib-driver-runs-from-a-fixed-root-copy).
+gate_root_tree() {
+    [ -z "${GATE_ROOT_TREE:-}" ] || return 0
+    local sha
+    sha=$("${GIT}" rev-parse --verify 'HEAD^{commit}') || return 1
+    if [ -z "${GATE_ARMED_SHA:-}" ] || [ "${sha}" != "${GATE_ARMED_SHA}" ]; then
+        printf 'REFUSED: HEAD is %s, not the commit this gate armed on (%s)\n' "${sha}" "${GATE_ARMED_SHA:-none}" >&2
+        return 1
+    fi
+    (. "${REPO_ROOT}/scripts/lib/deploy/driver-copy.sh" && root_dir /srv/deploy-test 755 && root_dir /srv/deploy-test/es-gate 700) || return 1
+    GATE_ROOT_RUN=$(mktemp -d -p /srv/deploy-test/es-gate run.XXXXXXXX) || return 1
+    (. "${REPO_ROOT}/scripts/lib/deploy/driver-copy.sh" && root_tree_at "${REPO_ROOT}" "${sha}" "${GATE_ROOT_RUN}") || return 1
+    GATE_ROOT_TREE="${GATE_ROOT_RUN}/tree"
+}
+
 step_11() {
-    "${REPO_ROOT}/scripts/lib/deploy/test.sh" || fail_step 11
-    # An app vendors the lib into a tree it owns; a case that sources it in place is refused there.
+    gate_root_tree || fail_step 11
+    local lib="${GATE_ROOT_TREE}/scripts/lib/deploy"
+    env -u DEPLOY_LIB_DIR bash -- "${lib}/test.sh" || fail_step 11
+    # An app vendors the lib into a tree it owns. That copy stays under root's 0700 directory, out of every
+    # uid-65534 process's reach, and root only reads it, as the lib under test.
     APP_OWNED_LIB=$(mktemp -d -p /srv/worker-scratch deploy-lib-app-owned.XXXXXXXX) || fail_step 11
-    chmod 755 -- "${APP_OWNED_LIB}" || fail_step 11
     # A lane with no PR carries the label form the scratch lint accepts (card 537).
     printf 'kind=lane\ncard=537\nowner=%s\n' "${FLEET_SCRATCH_OWNER:-pv}" >"${APP_OWNED_LIB}/.fleet-scratch" || fail_step 11
     if [ "$(cat -- "${APP_OWNED_LIB}/.fleet-scratch" 2>&1)" != $'kind=lane\ncard=537\nowner='"${FLEET_SCRATCH_OWNER:-pv}" ]; then
         printf 'the app-owned copy of the deploy lib does not carry the kind=lane label, so the scratch lint would refuse it.\n' >&2
         fail_step 11
     fi
-    cp -r -- "${REPO_ROOT}/scripts/lib/deploy" "${APP_OWNED_LIB}/deploy" || fail_step 11
+    cp -r -- "${lib}" "${APP_OWNED_LIB}/deploy" || fail_step 11
     chown -R nobody: -- "${APP_OWNED_LIB}/deploy" || fail_step 11
     chmod -R a-w -- "${APP_OWNED_LIB}/deploy" || fail_step 11
     if [ "$(stat -c %U "${APP_OWNED_LIB}/deploy/summary.sh")" != nobody ]; then
         printf 'the app-owned copy of the deploy lib is not owned by nobody, so its run proves nothing.\n' >&2
         fail_step 11
     fi
-    printf -- '--- step 11: deploy-lib test.sh again, from %s/deploy (owner nobody, DEPLOY_LIB_DIR unset) ---\n' "${APP_OWNED_LIB}"
-    env -u DEPLOY_LIB_DIR bash -- "${APP_OWNED_LIB}/deploy/test.sh" || fail_step 11
-    # The run reads only its own copy and the root copy it makes: this tree's lib is hidden under an empty tmpfs.
-    printf -- '--- step 11: the same copy again, with %s/scripts/lib/deploy hidden ---\n' "${REPO_ROOT}"
-    env -u DEPLOY_LIB_DIR unshare --mount --propagation private -- bash -c \
+    # A one-byte edit to the copy's test.sh: had root run that file, its first line would fail step 11.
+    printf ')' | dd of="${APP_OWNED_LIB}/deploy/test.sh" bs=1 count=1 conv=notrunc 2>/dev/null || fail_step 11
+    if [ "$(head -c 1 -- "${APP_OWNED_LIB}/deploy/test.sh")" != ')' ]; then
+        printf 'the one-byte edit to the app-owned copy did not land, so its run proves nothing.\n' >&2
+        fail_step 11
+    fi
+    printf -- '--- step 11: test.sh again, reading %s/deploy (owner nobody) as the lib under test ---\n' "${APP_OWNED_LIB}"
+    DEPLOY_LIB_DIR="${APP_OWNED_LIB}/deploy" bash -- "${lib}/test.sh" || fail_step 11
+    # The run reads nothing from this tree: its lib is hidden under an empty tmpfs.
+    printf -- '--- step 11: the same again, with %s/scripts/lib/deploy hidden ---\n' "${REPO_ROOT}"
+    DEPLOY_LIB_DIR="${APP_OWNED_LIB}/deploy" unshare --mount --propagation private -- bash -c \
         'mount -t tmpfs -o ro,size=1k deploy-lib-hidden "$1" || exit 97; [ -z "$(ls -A -- "$1")" ] || exit 98; exec bash -- "$2"' \
-        _ "${REPO_ROOT}/scripts/lib/deploy" "${APP_OWNED_LIB}/deploy/test.sh" || fail_step 11
+        _ "${REPO_ROOT}/scripts/lib/deploy" "${lib}/test.sh" || fail_step 11
 }
 
 step_11b() {
     printf -- '--- step 11b: %s ---\n' "$(step_name 11b)"
-    bash -- "${REPO_ROOT}/scripts/lib/deploy/src-test.sh" || fail_step 11b
+    gate_root_tree || fail_step 11b
+    bash -- "${GATE_ROOT_TREE}/scripts/lib/deploy/src-test.sh" || fail_step 11b
 }
 
 step_12() {

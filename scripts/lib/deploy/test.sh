@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Guards scripts/lib/deploy/: every function, every sentence and every header hash,
-# against fakes in a temp directory. DEPLOY_LIB_DIR=<copy> runs the list against a copy.
+# against fakes in a temp directory. DEPLOY_LIB_DIR=<copy> reads that copy's text; what runs is always beside test.sh.
 #
 #   scripts/lib/deploy/test.sh
-#   DEPLOY_LIB_DIR=/tmp/mutant scripts/lib/deploy/test.sh   the red proofs
+#   <copy of scripts/lib/deploy with one line changed>/test.sh   the red proofs
 #   DEPLOY_LIB_TEST_TMP=/srv/worker-scratch/<lane> scripts/lib/deploy/test.sh   absolute work dir parent
 #
 # It reads no checkout, runs no docker, no gh and no heavy-work. Fixture commits run the
@@ -129,7 +129,14 @@ copy_driver /srv/deploy-test/es-driver 700
 root_dir /srv/deploy-test/es-driver 700 || exit 1
 printf '\n' >>/srv/deploy-test/es-driver/ledger.sh
 OUT="$( (same_as_committed /srv/deploy-test/es-driver) 2>&1)"
-equals 'a root copy of a lib that differs by one byte is refused' "$?:${OUT}" "1:REFUSED: /srv/deploy-test/es-driver/ledger.sh differs from ${LIB_DIR}/ledger.sh"
+equals 'a root copy of a lib that differs by one byte is refused' "$?:${OUT}" "1:REFUSED: /srv/deploy-test/es-driver/ledger.sh differs from ${SCRIPT_DIR}/ledger.sh"
+copy_driver /srv/deploy-test/es-driver 700
+# Card 1663: LIB_DIR may be a copy a uid-65534 process edits; a one-byte edit there never reaches what root runs.
+mkdir -m 700 -- "${WORK}/lib-edited" && cp -p -- "${SCRIPT_DIR}"/{summary,resolve,ledger,preflight,cleanup}.sh "${WORK}/lib-edited/" || exit 1
+printf '\n' >>"${WORK}/lib-edited/ledger.sh"
+OUT="$( (LIB_DIR="${WORK}/lib-edited"; copy_driver /srv/deploy-test/es-driver 700; same_as_committed /srv/deploy-test/es-driver
+    cmp -s -- "${SCRIPT_DIR}/ledger.sh" /srv/deploy-test/es-driver/ledger.sh && printf 'THE ROOT COPY IS THE TREE BESIDE test.sh') 2>&1)"
+equals 'an edited lib under test (LIB_DIR) is neither copied to nor compared with the root copy' "$?:${OUT}" '0:THE ROOT COPY IS THE TREE BESIDE test.sh'
 copy_driver /srv/deploy-test/es-driver 700
 
 # A checkout on L, origin/main on the merge M of the pull request head H. Nothing
@@ -328,6 +335,20 @@ absent 'and nothing past the check runs' "${OUT}" 'PAST THE ROOT CHECK'
 OUT="$(LIB_TEST_ROOT_PROBE=1 bash -- "${SCRIPT_DIR}/test.sh" 2>&1)"
 RC=$?
 equals 'a leaked probe variable can never pass a gate' "RC=${RC}" 'RC=3'
+
+# Card 1663: check.sh's root tree is archived from a root store and must name the sha it was asked for.
+fixture root-tree
+git_at tag -a -m 'root tree fixture' root-tree-tag HEAD || exit 1
+TAG_SHA="$(git_at rev-parse root-tree-tag)"
+OUT="$( (root_tree_at "${ROOT}" "${TAG_SHA}" "${WORK}/rt-tag") 2>&1)"
+equals 'a sha whose archive names another commit (an annotated tag) is refused' "$?:${OUT}" \
+    "1:REFUSED: the archive of ${TAG_SHA} does not name that commit, so no tree is made from it"
+equals 'and no tree is made' "$(ls -A -- "${WORK}/rt-tag")" $'head.tar\nstore.git'
+OUT="$( (root_tree_at "${ROOT}" "$(git_at rev-parse HEAD)" "${WORK}/rt-head") 2>&1)"
+equals 'the head sha makes a tree' "$?:${OUT}" '0:'
+equals 'and it holds exactly the commit'"'"'s files, each owned by root' \
+    "$(find "${WORK}/rt-head/tree" -type f -printf '%P %u\n' | sort)" "$(git_at ls-tree -r --name-only HEAD | sed 's/$/ root/' | sort)"
+equals 'and nothing in it is group- or other-writable' "$(find "${WORK}/rt-head/tree" -perm /022 | wc -l)" 0
 
 fixture hook-canary
 CANARY_BEFORE="$(clean_lines)"
@@ -3083,41 +3104,41 @@ contains 'an unreadable pull request removes nothing' "${OUT}" \
 equals 'and the worktree is still on disk' "$(on_disk "${WT}")" 'there'
 
 # --- 8. root's compose (backlog 320): its own suite, which the red proofs also run as nobody ---
-OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" bash -- "${SCRIPT_DIR}/compose-test.sh" 2>&1)"
+OUT="$(DEPLOY_LIB_DIR="${SCRIPT_DIR}" bash -- "${SCRIPT_DIR}/compose-test.sh" 2>&1)"
 RC=$?
 contains 'compose-test.sh passes as root' "${OUT}" 'compose-test: all checks passed'
 equals 'compose-test.sh exits' "${RC}" 0
-OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" bash -- "${SCRIPT_DIR}/compose-pull-test.sh" 2>&1)"
+OUT="$(DEPLOY_LIB_DIR="${SCRIPT_DIR}" bash -- "${SCRIPT_DIR}/compose-pull-test.sh" 2>&1)"
 RC=$?
 contains 'compose-pull-test.sh passes as root' "${OUT}" 'compose-pull-test: all checks passed'
 equals 'compose-pull-test.sh exits' "${RC}" 0
 
 # --- 8b. root's ownership repair (card 363): its own suite, which the red proofs also run as nobody ---
-OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/ownership-test.sh" 2>&1)"
+OUT="$(DEPLOY_LIB_DIR="${SCRIPT_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/ownership-test.sh" 2>&1)"
 RC=$?
 contains 'ownership-test.sh passes as root' "${OUT}" 'ownership-test: all checks passed'
 equals 'ownership-test.sh exits' "${RC}" 0
 
 # --- 8b2. the cached Laravel config made owner-only (card 1031): its own suite ---
-OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/config-cache-test.sh" 2>&1)"
+OUT="$(DEPLOY_LIB_DIR="${SCRIPT_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/config-cache-test.sh" 2>&1)"
 RC=$?
 contains 'config-cache-test.sh passes as root' "${OUT}" 'config-cache-test: all checks passed'
 equals 'config-cache-test.sh exits' "${RC}" 0
 
 # --- 8c. a gate's --base vetting (card 863): its own suite, over fixture repos in WORK ---
-OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/base-test.sh" 2>&1)"
+OUT="$(DEPLOY_LIB_DIR="${SCRIPT_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/base-test.sh" 2>&1)"
 RC=$?
 contains 'base-test.sh passes' "${OUT}" 'base-test: all checks passed'
 equals 'base-test.sh exits' "${RC}" 0
 
 # --- 8d. deploy-on-merge's judge and its rows (card 1492): its own suite, over fixture repos in WORK ---
-OUT="$(DEPLOY_LIB_DIR="${LIB_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/judge-test.sh" 2>&1)"
+OUT="$(DEPLOY_LIB_DIR="${SCRIPT_DIR}" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/judge-test.sh" 2>&1)"
 RC=$?
 contains 'judge-test.sh passes' "${OUT}" 'judge-test: all checks passed'
 equals 'judge-test.sh exits' "${RC}" 0
-# The gate's step 11 runs this suite from a lib copy the app owns; judge-test sources root-owned copies of it.
-chmod 711 "${WORK}" && mkdir -p "${WORK}/judge-app-owned" && chmod 1777 "${WORK}/judge-app-owned"
-runuser -u nobody -- cp -r "${LIB_DIR}" "${WORK}/judge-app-owned/deploy"
+# An app vendors the lib into a tree it owns; judge-test sources root-owned copies of it. Root's 0700 directory
+# keeps every uid-65534 process away from this copy, so what judge-test copies is what root put there.
+mkdir -m 700 -- "${WORK}/judge-app-owned" && cp -r -- "${SCRIPT_DIR}" "${WORK}/judge-app-owned/deploy" && chown -R nobody:nogroup -- "${WORK}/judge-app-owned/deploy"
 equals 'the app-owned lib copy is owned by' "$(stat -c %U "${WORK}/judge-app-owned/deploy/summary.sh")" nobody
 OUT="$(DEPLOY_LIB_DIR="${WORK}/judge-app-owned/deploy" TMPDIR="${WORK}" bash -- "${SCRIPT_DIR}/judge-test.sh" 2>&1)"
 RC=$?
@@ -3129,7 +3150,7 @@ LIT_VALUE=/srv/engineering-standards/scripts/lib/deploy/test.sh
 LIT_READ='out="$(bash "${GATE_LIB_SUITE}" 2>&1)"'
 literal_check() {
     printf '%s\n' "$@" >"${WORK}/literal-gate.sh"
-    OUT="$(bash -c '. "$1"; gate_literal_once "$2" GATE_LIB_SUITE "$3"' _ "${LIB_DIR}/literal.sh" "${WORK}/literal-gate.sh" "${LIT_VALUE}" 2>&1)"
+    OUT="$(bash -c '. "$1"; gate_literal_once "$2" GATE_LIB_SUITE "$3"' _ "${SCRIPT_DIR}/literal.sh" "${WORK}/literal-gate.sh" "${LIT_VALUE}" 2>&1)"
     RC=$?
 }
 for own in "GATE_LIB_SUITE=${LIT_VALUE}" "GATE_LIB_SUITE='${LIT_VALUE}'" "GATE_LIB_SUITE=\"${LIT_VALUE}\""; do
@@ -3167,13 +3188,13 @@ contains 'and the refusal names the value it owes' "${OUT}" "never writes GATE_L
 literal_check
 equals 'an empty gate fails the guard' "${RC}" 1
 contains 'and the refusal names the value it owes' "${OUT}" "never writes GATE_LIB_SUITE=${LIT_VALUE}"
-OUT="$(bash -c '. "$1"; gate_literal_once "$2" GATE_LIB_SUITE "$3"' _ "${LIB_DIR}/literal.sh" "${WORK}/no-such-gate.sh" "${LIT_VALUE}" 2>&1)"
+OUT="$(bash -c '. "$1"; gate_literal_once "$2" GATE_LIB_SUITE "$3"' _ "${SCRIPT_DIR}/literal.sh" "${WORK}/no-such-gate.sh" "${LIT_VALUE}" 2>&1)"
 equals 'a missing gate fails the guard' "$?" 1
 contains 'and says it could not be scanned' "${OUT}" "LITERAL GATE_LIB_SUITE refused: ${WORK}/no-such-gate.sh could not be scanned"
-OUT="$(bash -c '. "$1"; gate_literal_once "$2" GATE_LIB_SUITE "$3"' _ "${LIB_DIR}/literal.sh" "${WORK}" "${LIT_VALUE}" 2>&1)"
+OUT="$(bash -c '. "$1"; gate_literal_once "$2" GATE_LIB_SUITE "$3"' _ "${SCRIPT_DIR}/literal.sh" "${WORK}" "${LIT_VALUE}" 2>&1)"
 contains 'a directory in place of the gate is refused' "${OUT}" "${WORK} could not be scanned"
 printf 'GATE.LIB=x\n' >"${WORK}/literal-gate.sh"
-OUT="$(bash -c '. "$1"; gate_literal_once "$2" GATE.LIB x' _ "${LIB_DIR}/literal.sh" "${WORK}/literal-gate.sh" 2>&1)"
+OUT="$(bash -c '. "$1"; gate_literal_once "$2" GATE.LIB x' _ "${SCRIPT_DIR}/literal.sh" "${WORK}/literal-gate.sh" 2>&1)"
 equals 'a name that is not a variable name fails the guard' "$?:${OUT}" '1:LITERAL refused: [GATE.LIB] is not a variable name'
 
 grew 'the fixture commits added caller=root result=clean lines' \
