@@ -21,7 +21,8 @@
 #      loud failure here, never a silent skip (C9)
 #  10) scripts/gate-image-tags-test.sh, the T9 image-tag check's own test
 #  11) the vendored deploy library's own test.sh (scripts/lib/deploy/test.sh), twice: from
-#      this tree, then from a copy owned by nobody, as an app's ci.sh runs it
+#      this tree, then from a copy owned by nobody with this tree's lib hidden; 11b) its
+#      src-test.sh, the self-location refusals run as nobody (step 11 runs both)
 #  12) scripts/decisions-check-test.sh and decisions-rollup-test.sh, W7's fixtures
 #  13) scripts/gate-run-test.sh, gate-run.sh's planted attacks, against a throwaway repo and a fake docker
 #
@@ -65,6 +66,7 @@ step_name() {
         9) printf 'shellcheck' ;;
         10) printf 'gate-image-tags-test.sh' ;;
         11) printf 'deploy-lib test.sh' ;;
+        11b) printf 'deploy-lib src-test.sh' ;;
         12) printf 'decisions tests' ;;
         13) printf 'gate-run-test.sh' ;;
     esac
@@ -101,7 +103,7 @@ fail_step() {
 run_step() {
     [ "${FULL_RUN}" -eq 1 ] || [ "${ONLY}" -eq "$1" ] || return 0
     printf -- '--- step %s: %s ---\n' "$1" "$(step_name "$1")"
-    case "$1" in 1) step_1 ;; 2) step_2 ;; 3) step_3 ;; 4) step_4 ;; 5) step_5 ;; 6) step_6 ;; 7) step_7 ;; 8) step_8 ;; 9) step_9 ;; 10) step_10 ;; 11) step_11 ;; 12) step_12 ;; 13) step_13 ;; esac
+    case "$1" in 1) step_1 ;; 2) step_2 ;; 3) step_3 ;; 4) step_4 ;; 5) step_5 ;; 6) step_6 ;; 7) step_7 ;; 8) step_8 ;; 9) step_9 ;; 10) step_10 ;; 11) step_11; step_11b ;; 12) step_12 ;; 13) step_13 ;; esac
 }
 
 step_1() {
@@ -220,6 +222,16 @@ step_11() {
     fi
     printf -- '--- step 11: deploy-lib test.sh again, from %s/deploy (owner nobody, DEPLOY_LIB_DIR unset) ---\n' "${APP_OWNED_LIB}"
     env -u DEPLOY_LIB_DIR bash -- "${APP_OWNED_LIB}/deploy/test.sh" || fail_step 11
+    # The run reads only its own copy and the root copy it makes: this tree's lib is hidden under an empty tmpfs.
+    printf -- '--- step 11: the same copy again, with %s/scripts/lib/deploy hidden ---\n' "${REPO_ROOT}"
+    env -u DEPLOY_LIB_DIR unshare --mount --propagation private -- bash -c \
+        'mount -t tmpfs -o ro,size=1k deploy-lib-hidden "$1" || exit 97; [ -z "$(ls -A -- "$1")" ] || exit 98; exec bash -- "$2"' \
+        _ "${REPO_ROOT}/scripts/lib/deploy" "${APP_OWNED_LIB}/deploy/test.sh" || fail_step 11
+}
+
+step_11b() {
+    printf -- '--- step 11b: %s ---\n' "$(step_name 11b)"
+    bash -- "${REPO_ROOT}/scripts/lib/deploy/src-test.sh" || fail_step 11b
 }
 
 step_12() {
