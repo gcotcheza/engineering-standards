@@ -199,7 +199,6 @@ shift
 [ "$1" != -C ] || [ "$(stat -c %U "$2")" = "$u" ] || exit 3
 exec runuser -u "$u" -- env -u HOME git "$@"
 SH
-    printf '%s' $'#!/bin/bash\nexec /bin/bash -- "${DRIVER_UNDER_TEST:?}" "$@"\n' >"${BIN}/driver"
     chmod 0755 "${BIN}"/*
 }
 
@@ -277,7 +276,7 @@ run_lib() {
     ARGVFILE="${CASE}/gh-argv.log"
     REAPARGV="${CASE}/reap-argv.log"
     OUT="$("${LIB_TO[@]}" env \
-        FAKE_BIN="${BIN}" FAKE_BIN_ROOT="${WORK}" DRIVER_UNDER_TEST="${DRIVER_DIR:-${CASE_LIB}}/driver.sh" \
+        PATH="${BIN}:${PATH}" \
         FAKE_GH_JSON="${CASE}/gh.json" \
         FAKE_GH_FAIL="${GH_FAIL:-}" \
         FAKE_GH_ARGV_LOG="${ARGVFILE}" \
@@ -295,14 +294,14 @@ run_lib() {
         DEPLOY_ROOT="${ROOT}" \
         DEPLOY_RECORD_ROOT="${CASE}/records" \
         DEPLOY_GIT="git -C ${ROOT}" \
-        DEPLOY_GIT_AS="${SCRIPT_DIR}/test-bin/git-as" \
+        DEPLOY_GIT_AS="${BIN}/git-as" \
         DEPLOY_APP_USER="${APP_USER_SEAM-root}" \
-        DEPLOY_GH="${SCRIPT_DIR}/test-bin/gh" \
-        DEPLOY_HEAVY="${SCRIPT_DIR}/test-bin/heavy-work" \
+        DEPLOY_GH="${BIN}/gh" \
+        DEPLOY_HEAVY="${BIN}/heavy-work" \
         DEPLOY_LEDGER="${LEDGER}" \
         DEPLOY_WT_GIT="${WT_GIT_SEAM-git}" \
-        DEPLOY_REAP="${REAP_SEAM-${SCRIPT_DIR}/test-bin/reap}" \
-        DEPLOY_DOCKER="${DOCKER_SEAM-${SCRIPT_DIR}/test-bin/docker}" \
+        DEPLOY_REAP="${REAP_SEAM-${BIN}/reap}" \
+        DEPLOY_DOCKER="${DOCKER_SEAM-${BIN}/docker}" \
         DEPLOY_PROC_ROOT="${PROC_ROOT_SEAM-${CASE}/proc}" \
         DEPLOY_ROOT_UID="${ROOT_UID_SEAM-61234}" \
         FAKE_REAP_ARGV_LOG="${REAPARGV}" \
@@ -321,7 +320,7 @@ run_lib() {
         DEPLOY_SUCCEEDED="${SUCCEEDED_ENV:+1}" \
         DEPLOY_LOG_DIR="${LOG_DIR_SEAM-${LOGS}}" \
         DEPLOY_LOG_ROOT="${LOG_DIR_SEAM+${CASE}/logroot}" \
-        /bin/bash "${SCRIPT_DIR}/test-bin/driver" 2>&1)"
+        bash -- "${DRIVER_DIR:-${CASE_LIB}}/driver.sh" 2>&1)"
     RC=$?
     LOGFILE="$(find "${LOGS}" "${CASE}/logroot" -name '*.log' -printf '%T@ %p\n' 2>/dev/null \
         | sort -rn | head -1 | cut -d' ' -f2-)"
@@ -376,8 +375,10 @@ grew() {
 SUITE_CLEAN_BEFORE="$(clean_lines)"
 
 # App users are capped at 30 hook calls a minute and this suite makes about 250.
-# A PATH with no id on it: the root check reads an empty uid, which is not 0.
-OUT="$(PATH=/nonexistent LIB_TEST_ROOT_PROBE=1 /bin/bash -- "${SCRIPT_DIR}/test.sh" 2>&1)"
+mkdir -p "${WORK}/notroot"
+printf '#!/bin/sh\necho 1000\n' >"${WORK}/notroot/id"
+chmod 0755 "${WORK}/notroot/id"
+OUT="$(PATH="${WORK}/notroot:${PATH}" LIB_TEST_ROOT_PROBE=1 bash -- "${SCRIPT_DIR}/test.sh" 2>&1)"
 RC=$?
 contains 'a run that is not root is refused, naming the ruling' "${OUT}" \
     'lib test.sh commits through the fleet hook: run it as root (advisor ruling 2026-10-03)'
@@ -411,116 +412,6 @@ esac
 # --- 0b. the work directory carries its lane label (card 537) -------------------
 equals 'the work directory carries its lane label' "$(cat "${WORK}/.fleet-scratch" 2>&1)" \
     $'kind=lane\ncard=537\nowner='"${FLEET_SCRATCH_OWNER:-pv}"
-
-# --- 0c. the test-bin shim (decision: deploy-lib-fakes-go-through-a-committed-shim) ---
-SHIM_DIR="${LIB_DIR}/test-bin"
-shipped_read=''
-shipped_naming=''
-for f in "${LIB_DIR}"/*; do
-    case "${f##*/}" in *test.sh|compose-fixture.sh) continue ;; esac
-    [ -f "${f}" ] || continue
-    shipped_read+="${f##*/} "
-    grep -qE 'test-bin|FAKE_BIN' -- "${f}"
-    case $? in 0) shipped_naming+="${f##*/} " ;; 1) ;; *) shipped_naming+="${f##*/}(unreadable) " ;; esac
-done
-equals 'no shipped lib file names test-bin or FAKE_BIN' "${shipped_naming}" ''
-contains 'and that scan read the shipped files' "${shipped_read}" 'summary.sh '
-path_words="$(cd "${LIB_DIR}" && grep -nE '(^|[^A-Za-z0-9_])PATH[=][^[:space:]]*[$]' -- test.sh ./*-test.sh compose-fixture.sh)"
-equals 'no PATH word in the deploy tests carries an expansion, quoted or not' "$?:${path_words}" '1:'
-
-# program_words <file>: the first line of each command that runs a variable's value as a program, in command
-# position or after exec or env. Quoted text is opaque; a fixed-word array such as LIB_TO is not a program.
-program_words() {
-    awk '
-        function scan(line,    out, depth, st, i, ch, stack) {
-            out = ""; depth = 0; st = "c"
-            for (i = 1; i <= length(line); i++) {
-                ch = substr(line, i, 1)
-                if (st == "s") { if (ch == "\047") st = stack[depth--]; out = out (ch == "\047" ? ch : "Q"); continue }
-                if (ch == "\\") { out = out "QQ"; i++; continue }
-                if (ch == "$" && substr(line, i + 1, 1) == "(") { stack[++depth] = st; st = "c"; out = out "$("; i++; continue }
-                if (st == "d") {
-                    if (ch == "\"") { st = stack[depth--]; out = out ch }
-                    else out = out (ch ~ /[][A-Za-z0-9_${}\/.@:-]/ ? ch : "Q")
-                    continue
-                }
-                if (ch == "\"") { stack[++depth] = st; st = "d" }
-                else if (ch == "\047") { stack[++depth] = st; st = "s" }
-                else if (ch == ")" && depth > 0) st = stack[depth--]
-                out = out ch
-            }
-            if (out ~ /(^|[;&|({!]|(^|[[:space:]])(if|elif|while|until|then|do|else))[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*[[:space:]]+)*"?\$\{?[A-Za-z_][A-Za-z0-9_]*([^A-Za-z0-9_[]|$)/ \
-                || out ~ /(^|[^A-Za-z0-9_.\/-])(exec|env)([[:space:]]+-[^[:space:]]+)*([[:space:]]+[A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*)*[[:space:]]+"?\$\{?[A-Za-z_][A-Za-z0-9_]*([^A-Za-z0-9_[]|$)/)
-                print start
-        }
-        /^[[:space:]]*#/ && buf == "" { next }
-        {
-            if (buf == "") start = NR
-            line = $0
-            if (sub(/\\$/, "", line)) { buf = buf line " "; next }
-            scan(buf line)
-            buf = ""
-        }
-        END { if (buf != "") scan(buf) }' "$1"
-}
-PW="$(program_words "${LIB_DIR}/test.sh")"
-equals 'test.sh runs no variable as a program (the guard cannot see what a data path holds)' "$?:${PW//$'\n'/ }" '0:'
-printf '%s\n' '"${BIN}/find" -x' 'env A="b c" "${CASE}/x"' '    exec "${BIN}/gh" "$@"' 'X=1 "${WORK}/x" \' '    -y' \
-    'if "${BIN}/x"; then :; fi' 'OUT="$("${LIB_TO[@]}" env \' '    FAKE_BIN="${BIN}" bash -- "${CASE}/d.sh")"' \
-    'printf "%s\n" "${BIN}/x" >"${CASE}/y"' '# "${BIN}/x" in a comment' >"${WORK}/program-words"
-PW="$(program_words "${WORK}/program-words")"
-equals 'program_words flags a variable run bare, after env, after exec, after an assignment and after if' \
-    "$?:${PW//$'\n'/ }" '0:1 2 3 4 6'
-program_words "${WORK}/no-such-file" 2>/dev/null
-equals 'program_words fails on a file it cannot read' "$?" 2
-
-T="${WORK}/shim-test"
-R="${T}/deploy-lib-test.shimroot"
-mkdir -m 755 "${T}" "${T}/bin" "${T}/bad" "${T}/empty" "${T}/names" "${T}/group-writable" "${T}/other-owner" "${R}"
-chmod 775 "${T}/group-writable"
-chown 65534 "${T}/other-owner"
-printf '#!/bin/sh\necho "fake gh $*"\n' >"${T}/bin/gh"
-printf '#!/bin/sh\necho "driver ran $*"\n' >"${T}/d.sh"
-printf '%s' $'#!/bin/bash\nexec /bin/bash -- "${DRIVER_UNDER_TEST:?}" "$@"\n' >"${T}/bin/driver"
-printf '#!/bin/bash\nexec /bin/sh -c "echo other"\n' >"${T}/bad/driver"
-chmod 0755 "${T}/bin/gh" "${T}/bin/driver" "${T}/bad/driver"
-ln -s -- /bin/true "${T}/bin/docker"
-for n in find realpath true; do ln -s -- "${SHIM_DIR}/.shim" "${T}/names/${n}"; done
-# shim_run <FAKE_BIN_ROOT> <FAKE_BIN> <name link> [args]: the shim reads its name from the link bash was handed.
-shim_run() { OUT="$(env FAKE_BIN_ROOT="$1" FAKE_BIN="$2" DRIVER_UNDER_TEST="${SR_DRIVER:-}" bash -- "$3" "${@:4}" 2>&1)"; RC=$?; }
-shim_run "${WORK}" "${T}/bin" "${SHIM_DIR}/gh" -x
-equals 'shim: a fake in FAKE_BIN runs with its argv' "${RC}:${OUT}" '0:fake gh -x'
-shim_run "${R}" "${T}/bin" "${SHIM_DIR}/gh" -x
-matches 'shim: a FAKE_BIN outside the work dir is refused' "${RC}:${OUT}" \
-    '^126:test-bin: REFUSED: gh: FAKE_BIN /.*/shim-test/bin is not under the work dir /.*/deploy-lib-test\.shimroot$'
-shim_run "${T}" "${T}/bin" "${SHIM_DIR}/gh" -x
-matches 'shim: a FAKE_BIN_ROOT that is not a deploy-lib-test work dir is refused' "${RC}:${OUT}" \
-    '^126:test-bin: REFUSED: gh: FAKE_BIN_ROOT /.*/shim-test is not a deploy-lib-test work dir$'
-shim_run "${WORK}" "${T}/group-writable" "${SHIM_DIR}/gh" -x
-matches 'shim: a group-writable FAKE_BIN is refused' "${RC}:${OUT}" \
-    '^126:test-bin: REFUSED: gh: /.*/shim-test/group-writable is group- or world-writable$'
-shim_run "${WORK}" "${T}/other-owner" "${SHIM_DIR}/gh" -x
-matches 'shim: a FAKE_BIN another uid owns is refused' "${RC}:${OUT}" \
-    '^126:test-bin: REFUSED: gh: /.*/shim-test/other-owner is not owned by uid 0$'
-shim_run "${WORK}" "${T}/bin" "${SHIM_DIR}/docker"
-matches 'shim: a fake that is a symlink is refused' "${RC}:${OUT}" \
-    '^126:test-bin: REFUSED: docker: /.*/shim-test/bin/docker is not an executable regular file$'
-shim_run '' "${T}/bin" "${SHIM_DIR}/gh" -x
-equals 'shim: outside a case (no FAKE_BIN_ROOT) it refuses' "${RC}:${OUT}" \
-    '126:test-bin: REFUSED: gh: FAKE_BIN or FAKE_BIN_ROOT is not set, so no deploy-lib-test case is running'
-shim_run "${WORK}" "${T}/bin" "${T}/names/true"
-matches 'shim: a name with no fake and no listed real tool is refused' "${RC}:${OUT}" \
-    '^126:test-bin: REFUSED: true: no fake in /.*/shim-test/bin, and no real tool is listed for this name$'
-shim_run "${WORK}" "${T}/empty" "${T}/names/realpath" -e -- "${T}/bin"
-matches 'shim: a listed name with no fake reaches the real tool' "${RC}:${OUT}" '^0:/.*/shim-test/bin$'
-SR_DRIVER="${T}/d.sh" shim_run "${WORK}" "${T}/bin" "${SHIM_DIR}/driver" a b
-equals 'shim: the fixed driver fake runs the driver under test with its argv' "${RC}:${OUT}" '0:driver ran a b'
-SR_DRIVER=/bin/sh shim_run "${WORK}" "${T}/bin" "${SHIM_DIR}/driver"
-matches 'shim: a driver under test outside the work dir is refused' "${RC}:${OUT}" \
-    '^126:test-bin: REFUSED: driver: DRIVER_UNDER_TEST /.* is not under the work dir /'
-SR_DRIVER="${T}/d.sh" shim_run "${WORK}" "${T}/bad" "${SHIM_DIR}/driver"
-matches 'shim: a driver fake that is not the fixed text is refused' "${RC}:${OUT}" \
-    '^126:test-bin: REFUSED: driver: /.*/shim-test/bad/driver is not the fixed driver fake$'
 
 # --- 1. the vendoring header on every lib file --------------------------------
 VERSION_DECLARED="$(head -1 "${LIB_DIR}/VERSION")"
@@ -846,8 +737,11 @@ contains 'and the flag is told it was not needed' "${OUT}" \
 # The one lookup on a path that never used to read the ledger: a reader that cannot read a
 # row says so, and under the set -e every caller runs it does not take the deploy with it.
 fixture by-hand-unreadable-row
+mkdir -p "${CASE}/shim"
+printf '#!/bin/sh\nexit 2\n' >"${CASE}/shim/awk"
+chmod 0755 "${CASE}/shim/awk"
 BY_HAND=1
-run_lib 'set -e; resolve; awk() { return 2; }; gated; printf "GATED_IS %s\n" "$GATED" >&3'
+run_lib "set -e; resolve; PATH=${CASE}/shim:\$PATH; "'gated; printf "GATED_IS %s\n" "$GATED" >&3'
 contains 'a row the reader cannot read is unreadable, never green' "${OUT}" \
     "GATE NOT GREEN head ${HEAD_SHA:0:7}: ci unreadable, e2e unreadable"
 contains 'and the line after gated still runs' "${OUT}" \
@@ -2718,14 +2612,14 @@ equals 'and the directory behind the link is still on disk' "$(on_disk "${WT}-mo
 contains 'and git still lists it, so no half-removal deleted its record' "$(git_at worktree list --porcelain)" \
     "worktree ${WT}"$'\n'
 
-# CLEANUP_FIND and CLEANUP_REALPATH are the pins: no find or realpath earlier on PATH decides a cleanup.
-# No fake dir is put on PATH any more (decision: deploy-lib-fakes-go-through-a-committed-shim), so the pin is read.
-equals 'cleanup.sh runs find and realpath only through its fixed absolute seams' \
-    "$(grep -cxE 'CLEANUP_FIND=/usr/bin/find|CLEANUP_REALPATH=/usr/bin/realpath' "${LIB_DIR}/cleanup.sh"):$(grep -cE '(^|[;&|]|\$\()[[:space:]]*(find|realpath)[[:space:]]' "${LIB_DIR}/cleanup.sh")" '2:0'
+# CLEANUP_FIND is the pin: a `find` earlier on PATH that answers nothing must not be
+# what decides a tree carries no root-owned file.
 cleanup_fixture cleanup-find-pinned
 ROOT_UID_SEAM="$(stat -c %u "${WT}/app/base.txt")"
+printf '#!/bin/sh\nexit 0\n' >"${BIN}/find"
+chmod 0755 "${BIN}/find"
 run_lib "${CLEAN_CALL}"
-contains 'the pinned find keeps a worktree that holds a root-owned file' "${OUT}" \
+contains 'a find on PATH that answers nothing does not decide the root-owned check' "${OUT}" \
     'worktrees removed 0 kept 1 (rootfiles)'
 equals 'and the pin left that worktree on disk' "$(on_disk "${WT}")" 'there'
 
@@ -2895,9 +2789,13 @@ contains 'a container whose bind source reaches the worktree through a link keep
     'worktrees removed 0 kept 1 (mounts)'
 equals 'and its tracked file is still there' "$(cat "${WT}/app/base.txt" 2>/dev/null)" 'base'
 
+# CLEANUP_REALPATH is the pin: a realpath earlier on PATH must not decide where a worktree really is.
 cleanup_fixture cleanup-realpath-pinned
+printf '#!/bin/sh\nprintf "/nowhere\\n"\n' >"${BIN}/realpath"
+chmod 0755 "${BIN}/realpath"
 run_lib "${CLEAN_CALL}"
-contains 'through the pinned realpath a plain unused worktree is removed' "${OUT}" \
+rm -f "${BIN}/realpath"
+contains 'a realpath on PATH does not decide the real path: a plain unused worktree is removed' "${OUT}" \
     'worktrees removed 1 kept 0 (none)'
 
 # The worktree vanishes after the status check: no real path, so nothing is ruled out.

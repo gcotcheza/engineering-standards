@@ -14,9 +14,7 @@ root_only_case() { [ "$(id -u)" = 0 ] || { printf 'skip %s (root only)\n' "$1"; 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/compose-test.XXXXXXXX")" || { printf 'cannot make a work directory\n' >&2; exit 1; }
 trap 'rm -rf "${WORK}"' EXIT
 DEVNULL_BEFORE="$(stat -c '%a %u %g %F' /dev/null)"
-C_UID=''
-# Launcher words: empty, or the literal words timeout and a number, set at top level before a run.
-C_TO=()
+C_UID='' C_TIMEOUT=''
 [ "$(id -u)" = 0 ] || C_UID="$(id -u)"
 
 # A run directory shaped like fleet-deploy's export, a stub docker that records its argv and
@@ -92,11 +90,10 @@ SH
 cjson() { local t; t=$(jq --arg r "${CROOT}" "$1" "${CF}/config.json") && printf '%s\n' "$t" >"${CF}/config.json"; }
 crun() {
     # shellcheck disable=SC2086
-    OUT="$("${C_TO[@]}" env -i PATH=/usr/bin:/bin C_ROOT="${CROOT}" C_DOCKER="${CF}/bin/docker" C_ENV_DIR="${CF}/app-env" C_BINDS_DIR="${CF}/app-binds" C_UID="${C_UID}" \
+    OUT="$(${C_TIMEOUT:+timeout "${C_TIMEOUT}"} env -i PATH=/usr/bin:/bin C_ROOT="${CROOT}" C_DOCKER="${CF}/bin/docker" C_ENV_DIR="${CF}/app-env" C_BINDS_DIR="${CF}/app-binds" C_UID="${C_UID}" \
         FLEET_DEPLOY_REPO=gcotcheza/demo ${C_EXTRA:-} C_CALLS="$1" bash -- "${CRUN}/scripts/deploy.sh" 2>&1)"
     RC=$?
     ARGV="$(cat "${CF}/bin/argv" 2>/dev/null)"
-    C_EXTRA=''
-    C_TO=()
+    C_EXTRA='' C_TIMEOUT=''
 }
 INIT="deploy_compose_init ${COMPOSE_SHA}"

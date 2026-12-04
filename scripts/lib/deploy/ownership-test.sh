@@ -50,12 +50,12 @@ SH
     chmod 0755 "${OF}/bin/chown"
 }
 orun() {
-    OUT="$(env -i PATH=/usr/bin:/bin O_DOT="${O_DOT:-}" O_LOG="${OF}/log" O_SWAP="${O_SWAP}" O_OUTSIDE="${OUTSIDE}" O_FAIL="${O_FAIL:-}" \
+    OUT="$(env -i PATH="${O_PATH:-/usr/bin:/bin}" O_LOG="${OF}/log" O_SWAP="${O_SWAP}" O_OUTSIDE="${OUTSIDE}" O_FAIL="${O_FAIL:-}" \
         DEPLOY_ROOT_UID="${ME}" DEPLOY_EXEC_PATH="${OF}/bin:/usr/bin:/bin" \
-        bash -c '[ -z "$O_DOT" ] || PATH=.:/usr/bin:/bin; . "$1"; shift; chown_root_owned "$@"; printf "RC=%s\n" "$?"' _ "${LIB_DIR}/ownership.sh" "$@" 2>&1)"
+        bash -c '. "$1"; shift; chown_root_owned "$@"; printf "RC=%s\n" "$?"' _ "${LIB_DIR}/ownership.sh" "$@" 2>&1)"
     LOG="$(cat "${OF}/log" 2>/dev/null)"
     CALLS="$(cat "${OF}/log.calls" 2>/dev/null)"
-    O_DOT='' O_FAIL=''
+    O_PATH='' O_FAIL=''
 }
 owners() { find -P "$@" -printf '%u ' | sed 's/ $//'; }
 
@@ -81,7 +81,7 @@ if root_only_case 'swap: ownership as root'; then
     equals 'swap: the files outside stay root'\''s' "$(owners "${OUTSIDE}/f" "${OUTSIDE}/g")" 'root root'
 fi
 
-ofx relative-path; O_DOT=1
+ofx relative-path; O_PATH=".:/usr/bin:/bin"
 orun "${OROOT}" "${TO}"
 contains 'path: a caller PATH with . in it still hands over (find refuses -execdir under it)' "${OUT}" 'RC=0'
 contains 'path: and the files are named' "${LOG}" "|${OROOT}/a/sub/f"
