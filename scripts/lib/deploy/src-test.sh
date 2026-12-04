@@ -7,6 +7,7 @@ set -uo pipefail
 
 # shellcheck source-path=SCRIPTDIR source=driver-copy.sh
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/driver-copy.sh"
+under_driver_lock "${BASH_SOURCE[0]}" "$@"
 
 fails=0
 pass() { printf 'ok   %s\n' "$*"; }
@@ -27,6 +28,9 @@ give_nobody() {
     done
 }
 REFUSAL='so root does not run it. Deploy with: fleet-deploy <app> <PR#>'
+
+flock -n /srv/deploy-test/es-driver.lock true
+equals 'another root run cannot take /srv/deploy-test/es-driver.lock while src-test.sh holds it' "$?" 1
 
 src_case src-app-owned
 root_dir /srv/deploy-test/es-src-cases/src-app-owned/app 755 || exit 1

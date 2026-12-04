@@ -21,6 +21,7 @@ set -uo pipefail
 # is a committed file under test-bin/<case>/ run by its literal path (decision: deploy-lib-driver-runs-from-a-fixed-root-copy).
 # shellcheck source-path=SCRIPTDIR source=driver-copy.sh
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/driver-copy.sh"
+under_driver_lock "${BASH_SOURCE[0]}" "$@"
 PR_NUMBER=73
 MISSING_SHA=0000000000000000000000000000000000000001
 
@@ -97,6 +98,17 @@ absent 'a clean backslash-ended last line passes the bypass scan' "${BYPASSES}" 
 # writer (card 745). The helper runs in a subshell; only its verdict word is counted.
 BIG="needle$(printf '\nfiller%.0s' {1..200000})"
 equals 'matches sees a match on line 1 of a big output' "$( (matches x "${BIG}" 'needle') 2>/dev/null | grep -c '^ok ')" 1
+
+flock -n /srv/deploy-test/es-driver.lock true
+equals 'another root run cannot take /srv/deploy-test/es-driver.lock while this one holds it' "$?" 1
+equals 'the lock is a root file with mode 600' "$(stat -c '%u %a %F' -- /srv/deploy-test/es-driver.lock)" '0 600 regular empty file'
+OUT="$(root_lock "${WORK}/lock-new" 2>&1)"
+equals 'root_lock makes a lock that is not there' "$?:${OUT}:$(stat -c '%u %a %F' -- "${WORK}/lock-new")" '0::0 600 regular empty file'
+: >"${WORK}/lock-mode" && chmod 644 -- "${WORK}/lock-mode" && ln -s -- "${WORK}/lock-new" "${WORK}/lock-link"
+OUT="$(root_lock "${WORK}/lock-mode" 2>&1)"
+equals 'root_lock refuses a file with another mode' "$?:${OUT}" "1:REFUSED: ${WORK}/lock-mode is not a regular file owned by root with mode 600"
+OUT="$(root_lock "${WORK}/lock-link" 2>&1)"
+equals 'root_lock refuses a link to a lock' "$?:${OUT}" "1:REFUSED: ${WORK}/lock-link is not a regular file owned by root with mode 600"
 
 root_dir /srv/deploy-test 755 || exit 1
 root_dir /srv/deploy-test/es-driver 700 || exit 1
