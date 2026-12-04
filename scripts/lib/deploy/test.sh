@@ -1509,6 +1509,8 @@ equals 'and gate_ledger_sha did not run the fsmonitor program' "$(ran_or_not "${
 run_lib "GATE_LEDGER_GIT='git -C ${ROOT}'; printf 'TREE=%s\\n' \"\$(gate_ledger_tree ${LIVE_SHA})\" >&3"
 contains 'and still names its tree' "${OUT}" "TREE=$(git_at rev-parse "${LIVE_SHA}^{tree}")"
 equals 'and gate_ledger_tree did not run it either' "$(ran_or_not "${CASE}/fsmonitor-ran")" 'never ran'
+git -C "${ROOT}" --no-optional-locks status --porcelain --untracked-files=no >/dev/null 2>&1
+equals 'and a plain tracked-only status in the gate tree does run it, so the fixture is live' "$(ran_or_not "${CASE}/fsmonitor-ran")" 'ran'
 
 fixture ledger-writer-late-dirty
 WRITTEN="${CASE}/written"
@@ -2940,6 +2942,9 @@ cleanup_fixture cleanup-fsmonitor-remove
 install -m 0755 -- "${SCRIPT_DIR}/test-bin/bait/fsmonitor" "${CASE}/fsmonitor"
 git_at config extensions.worktreeConfig true
 git -C "${WT}" config --worktree core.fsmonitor "${CASE}/fsmonitor"
+git -C "${WT}" --no-optional-locks status --porcelain >/dev/null 2>&1
+equals 'a plain status in that worktree runs it before the cleanup, so the fixture is live' "$(ran_or_not "${CASE}/fsmonitor-ran")" 'ran'
+rm -f -- "${CASE}/fsmonitor-ran"
 run_lib "${CLEAN_CALL}"
 contains 'a clean worktree whose config sets core.fsmonitor is removed' "${OUT}" 'worktrees removed 1 kept 0 (none)'
 equals 'and worktree remove did not run the fsmonitor program' "$(ran_or_not "${CASE}/fsmonitor-ran")" 'never ran'

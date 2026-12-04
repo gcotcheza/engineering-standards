@@ -441,8 +441,8 @@ drun run "${CROOT}" "${CDOCKER}" "${CF}/app-env/other.env" docker-compose.yml --
 contains 'direct: an env file not named after ROOT is refused' "${OUT}" "REFUSED: ${CF}/app-env/other.env is not named after ${CROOT}"
 equals 'direct: and calls no docker (env name)' "${ARGV}" ''
 cfx init-docker-glob
-crun "DOCKER='${CF}/bin/docke?'; ${INIT}; deploy_compose ps"
-contains 'init: a DOCKER that is not one word (a glob) is refused' "${OUT}" "REFUSED: DOCKER '${CF}/bin/docke?' is not one plain word."
+crun "DOCKER='${SCRIPT_DIR}/test-bin/compose/docke?'; ${INIT}; deploy_compose ps"
+contains 'init: a DOCKER that is not one word (a glob) is refused' "${OUT}" "REFUSED: DOCKER '${SCRIPT_DIR}/test-bin/compose/docke?' is not one plain word."
 equals 'init: and calls no docker (DOCKER)' "${ARGV}" ''
 # 2026-10-11.1: a sudo that runs its command as the caller, so the plain-file check runs unprivileged too.
 env_plain_case() { # name, setup in CROOT
