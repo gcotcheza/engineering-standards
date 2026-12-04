@@ -90,7 +90,7 @@ SH
 cjson() { local t; t=$(jq --arg r "${CROOT}" "$1" "${CF}/config.json") && printf '%s\n' "$t" >"${CF}/config.json"; }
 crun() {
     # shellcheck disable=SC2086
-    OUT="$(${C_TIMEOUT:+timeout "${C_TIMEOUT}"} env -i PATH=/usr/bin:/bin C_ROOT="${CROOT}" C_DOCKER="${CF}/bin/docker" C_ENV_DIR="${CF}/app-env" C_BINDS_DIR="${CF}/app-binds" C_UID="${C_UID}" \
+    OUT="$(timeout "${C_TIMEOUT:-0}" env -i PATH=/usr/bin:/bin C_ROOT="${CROOT}" C_DOCKER="${CF}/bin/docker" C_ENV_DIR="${CF}/app-env" C_BINDS_DIR="${CF}/app-binds" C_UID="${C_UID}" \
         FLEET_DEPLOY_REPO=gcotcheza/demo ${C_EXTRA:-} C_CALLS="$1" bash -- "${CRUN}/scripts/deploy.sh" 2>&1)"
     RC=$?
     ARGV="$(cat "${CF}/bin/argv" 2>/dev/null)"

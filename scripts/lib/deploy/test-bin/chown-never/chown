@@ -1,0 +1,4 @@
+#!/bin/sh
+# A chown that must never run: it logs its argv to O_LOG and fails.
+printf '%s\n' "$*" >>"${O_LOG:?}"
+exit 1

@@ -416,7 +416,7 @@ crun "${INIT}; deploy_compose up -d"
 contains 'binds up: the policy at up reads the same list' "${ARGV}" "--env-file ${CENV} up -d"
 
 drun() { # direct run mode, as a job's text calls it
-    OUT="$(${C_TIMEOUT:+timeout "${C_TIMEOUT}"} env -i PATH=/usr/bin:/bin FLEET_DEPLOY_REPO=gcotcheza/demo DEPLOY_ROOT_UID="${C_UID:+${C_UID}}" bash -- "${CRUN}/scripts/lib/deploy/compose.sh" "$@" 2>&1)"
+    OUT="$(timeout "${C_TIMEOUT:-0}" env -i PATH=/usr/bin:/bin FLEET_DEPLOY_REPO=gcotcheza/demo DEPLOY_ROOT_UID="${C_UID:+${C_UID}}" bash -- "${CRUN}/scripts/lib/deploy/compose.sh" "$@" 2>&1)"
     ARGV="$(cat "${CF}/bin/argv" 2>/dev/null)"
 }
 cfx direct-ok
@@ -451,9 +451,9 @@ contains 'init: a DOCKER that is not one word (a glob) is refused' "${OUT}" "REF
 equals 'init: and calls no docker (DOCKER)' "${ARGV}" ''
 # 2026-10-11.1: a sudo that runs its command as the caller, so the plain-file check runs unprivileged too.
 env_plain_case() { # name, setup in CROOT
-    cfx "env-plain-$1"; printf '#!/bin/sh\nshift 4\nexec "$@"\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
+    cfx "env-plain-$1"
     (cd "${CROOT}" && eval "$2")
-    C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin" C_TIMEOUT=30
+    C_EXTRA="PATH=${SCRIPT_DIR}/test-bin/sudo-as-caller:/usr/bin:/bin" C_TIMEOUT=30
     crun 'v=$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL) || printf "RC=%s\n" "$?"; printf "VAL=[%s]\n" "${v:-}"'
     equals "env plain $1: not waited on" "$(grep -c '^RC=1$' <<<"${OUT}")" 1
     contains "env plain $1: refused with no value" "${OUT}" "REFUSED: ${CROOT}/.env could not be read as nobody (sudo), so no value is guessed"
@@ -461,21 +461,21 @@ env_plain_case() { # name, setup in CROOT
 }
 env_plain_case fifo 'rm .env; mkfifo .env'
 env_plain_case link 'printf "APP_URL=https://linked.invalid\n" >linked; rm .env; ln -s linked .env'
-cfx env-plain-regular; printf '#!/bin/sh\nshift 4\nexec "$@"\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
+cfx env-plain-regular
 printf 'APP_URL=https://demo.invalid\n' >"${CROOT}/.env"
-C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin"
+C_EXTRA="PATH=${SCRIPT_DIR}/test-bin/sudo-as-caller:/usr/bin:/bin"
 crun 'printf "VAL=%s\n" "$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL)"'
 contains 'env plain: a regular .env is still read' "${OUT}" 'VAL=https://demo.invalid'
 # The key on line 1 of a .env past the pipe buffer: grep -m1 quit early, SIGPIPEd printf, and under
 # pipefail the read failed (card 934). A missing key keeps today's status: 1 under pipefail, no value.
-cfx env-value-big; printf '#!/bin/sh\nshift 4\nexec "$@"\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
+cfx env-value-big
 { printf 'APP_URL=https://demo.invalid\n'; printf 'FILLER=%0100d\n' {1..5000}; } >"${CROOT}/.env"
-C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin"
+C_EXTRA="PATH=${SCRIPT_DIR}/test-bin/sudo-as-caller:/usr/bin:/bin"
 crun 'set -o pipefail; for k in APP_URL NO_SUCH_KEY; do v=$(DEPLOY_APP_USER=nobody deploy_app_env_value "$k"); printf "%s RC=%s VAL=[%s]\n" "$k" "$?" "$v"; done'
 contains 'env value: a key on line 1 of a big .env is read under pipefail' "${OUT}" 'APP_URL RC=0 VAL=[https://demo.invalid]'
 contains 'env value: a missing key in a big .env is 1 with no value under pipefail' "${OUT}" 'NO_SUCH_KEY RC=1 VAL=[]'
-cfx env-value-sudo-fails; printf '#!/bin/sh\nexit 1\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
-C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin"
+cfx env-value-sudo-fails
+C_EXTRA="PATH=${SCRIPT_DIR}/test-bin/sudo-fails:/usr/bin:/bin"
 crun 'v=$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL) || printf "RC=%s\n" "$?"; printf "VAL=[%s]\n" "${v:-}"'
 contains 'env value: a failed sudo refuses on stderr' "${OUT}" "REFUSED: ${CROOT}/.env could not be read as nobody (sudo), so no value is guessed"
 contains 'env value: and returns 1 with no value' "${OUT}" $'RC=1\nVAL=[]'

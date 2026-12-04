@@ -1,0 +1,4 @@
+#!/bin/sh
+# sudo -n -u <user> -- <command>, but the command runs as the caller.
+shift 4
+exec "$@"

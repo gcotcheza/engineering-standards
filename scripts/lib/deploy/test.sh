@@ -60,8 +60,7 @@ GHE_WSUM="$(printf '%s\n' "${GHE_WORKFLOW}" | sha256sum | cut -d' ' -f1)"
 DEVNULL_BEFORE="$(stat -c '%a %u %g %F' /dev/null)"
 
 git_at() { git -C "$ROOT" -c user.name=t -c user.email=t@example.invalid "$@"; }
-# plant_program <path> <ran-file> <last line>: a program that records each run, for the git-config cases.
-plant_program() { printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>%q\n%s\n' "$2" "$3" >"$1"; chmod 0755 "$1"; }
+# The git-config cases copy a test-bin/bait/ program where the config names it; a run marks <its path>-ran.
 ran_or_not() { [ -e "$1" ] && printf ran || printf 'never ran'; }
 
 # S1: fixture commits go through the real fleet hook; bracketed letters keep these lines off their own list.
@@ -214,7 +213,15 @@ fixture() {
 run_lib() {
     lib_env "$1"
     same_as_committed /srv/deploy-test/es-driver
-    OUT="$("${LIB_TO[@]}" env "${LIB_ENV[@]}" bash -- /srv/deploy-test/es-driver/driver 2>&1)"
+    OUT="$(env "${LIB_ENV[@]}" bash -- /srv/deploy-test/es-driver/driver 2>&1)"
+    RC=$?
+    lib_done
+}
+# run_lib_within <seconds> <calls>: run_lib, stopped by timeout after <seconds>.
+run_lib_within() {
+    lib_env "$2"
+    same_as_committed /srv/deploy-test/es-driver
+    OUT="$(timeout "$1" env "${LIB_ENV[@]}" bash -- /srv/deploy-test/es-driver/driver 2>&1)"
     RC=$?
     lib_done
 }
@@ -225,48 +232,48 @@ lib_env() {
     LIB_ENV=(
         FAKE_CASE="${CASE}"
         FAKE_GIT_HANG_ON="${GIT_HANG_ON-}"
-        FAKE_GH_JSON="${CASE}/gh.json" \
-        FAKE_GH_FAIL="${GH_FAIL:-}" \
-        FAKE_GH_ARGV_LOG="${ARGVFILE}" \
-        FAKE_GHE_DIR="${CASE}/ghe-fake" \
-        FAKE_GHE_RC="${GHE_RC-0}" \
-        FAKE_GHE_RUNS_RC="${GHE_RUNS_RC-0}" \
-        DEPLOY_GITHUB_E2E_DIR="${CASE}/ghe" \
-        DEPLOY_GITHUB_E2E_TOKEN="${GHE_TOKEN_PATH:+${GHE_TOKEN_PATH}}" \
-        FAKE_HEAVY_STATUS="${HEAVY_STATUS:-free}" \
-        FAKE_PR="${PR_NUMBER}" \
-        FAKE_BY_HAND="${BY_HAND:-0}" \
-        FAKE_BEFORE="${LIVE_SHORT}" \
-        FAKE_CALLS="$1" \
-        EXTRA_DONE="${EXTRA:-}" \
-        DEPLOY_ROOT="${ROOT}" \
-        DEPLOY_RECORD_ROOT="${CASE}/records" \
-        DEPLOY_GIT="git -C ${ROOT}" \
-        DEPLOY_GIT_AS="${SCRIPT_DIR}/test-bin/lib/git-as" \
-        DEPLOY_APP_USER="${APP_USER_SEAM-root}" \
-        DEPLOY_GH="${SCRIPT_DIR}/test-bin/lib/gh" \
-        DEPLOY_HEAVY="${SCRIPT_DIR}/test-bin/lib/heavy-work" \
-        DEPLOY_LEDGER="${LEDGER}" \
-        DEPLOY_WT_GIT="${WT_GIT_SEAM-git}" \
-        DEPLOY_REAP="${REAP_SEAM-${SCRIPT_DIR}/test-bin/lib/reap}" \
-        DEPLOY_DOCKER="${DOCKER_SEAM-${SCRIPT_DIR}/test-bin/lib/docker}" \
-        DEPLOY_PROC_ROOT="${PROC_ROOT_SEAM-${CASE}/proc}" \
-        DEPLOY_ROOT_UID="${ROOT_UID_SEAM-61234}" \
-        FAKE_REAP_ARGV_LOG="${REAPARGV}" \
-        FAKE_REAP_DRY_OUT="${REAP_DRY_OUT-candidates: 0  set: ${EMPTY_SET}  kept: 0  errors: 0}" \
-        FAKE_REAP_DRY_RC="${REAP_DRY_RC-0}" \
-        FAKE_REAP_APPLY_OUT="${REAP_APPLY_OUT-reaped: 1  kept: 0}" \
-        FAKE_REAP_APPLY_RC="${REAP_APPLY_RC-0}" \
-        FAKE_DOCKER_IDS="${DOCKER_IDS-}" \
-        FAKE_DOCKER_MOUNTS="${DOCKER_MOUNTS-}" \
-        FAKE_DOCKER_RC="${DOCKER_RC-0}" \
-        FAKE_DOCKER_DIRTY="${DOCKER_DIRTY-}" \
-        FLEET_DEPLOY_REPO="${REPO_OVERRIDE-gcotcheza/fixture}" \
-        FLEET_DEPLOY_MERGE_SHA="${MERGE_SHA_ENV:+${MERGE_SHA_ENV}}" \
-        GATE_SUITE_PASSED="${SUITE_PASSED_ENV:+${SUITE_PASSED_ENV}}" \
-        GATE_ARMED="${ARMED_ENV:+1}" \
-        DEPLOY_SUCCEEDED="${SUCCEEDED_ENV:+1}" \
-        DEPLOY_LOG_DIR="${LOG_DIR_SEAM-${LOGS}}" \
+        FAKE_GH_JSON="${CASE}/gh.json"
+        FAKE_GH_FAIL="${GH_FAIL:-}"
+        FAKE_GH_ARGV_LOG="${ARGVFILE}"
+        FAKE_GHE_DIR="${CASE}/ghe-fake"
+        FAKE_GHE_RC="${GHE_RC-0}"
+        FAKE_GHE_RUNS_RC="${GHE_RUNS_RC-0}"
+        DEPLOY_GITHUB_E2E_DIR="${CASE}/ghe"
+        DEPLOY_GITHUB_E2E_TOKEN="${GHE_TOKEN_PATH:+${GHE_TOKEN_PATH}}"
+        FAKE_HEAVY_STATUS="${HEAVY_STATUS:-free}"
+        FAKE_PR="${PR_NUMBER}"
+        FAKE_BY_HAND="${BY_HAND:-0}"
+        FAKE_BEFORE="${LIVE_SHORT}"
+        FAKE_CALLS="$1"
+        EXTRA_DONE="${EXTRA:-}"
+        DEPLOY_ROOT="${ROOT}"
+        DEPLOY_RECORD_ROOT="${CASE}/records"
+        DEPLOY_GIT="git -C ${ROOT}"
+        DEPLOY_GIT_AS="${SCRIPT_DIR}/test-bin/lib/git-as"
+        DEPLOY_APP_USER="${APP_USER_SEAM-root}"
+        DEPLOY_GH="${SCRIPT_DIR}/test-bin/lib/gh"
+        DEPLOY_HEAVY="${SCRIPT_DIR}/test-bin/lib/heavy-work"
+        DEPLOY_LEDGER="${LEDGER}"
+        DEPLOY_WT_GIT="${WT_GIT_SEAM-git}"
+        DEPLOY_REAP="${REAP_SEAM-${SCRIPT_DIR}/test-bin/lib/reap}"
+        DEPLOY_DOCKER="${DOCKER_SEAM-${SCRIPT_DIR}/test-bin/lib/docker}"
+        DEPLOY_PROC_ROOT="${PROC_ROOT_SEAM-${CASE}/proc}"
+        DEPLOY_ROOT_UID="${ROOT_UID_SEAM-61234}"
+        FAKE_REAP_ARGV_LOG="${REAPARGV}"
+        FAKE_REAP_DRY_OUT="${REAP_DRY_OUT-candidates: 0  set: ${EMPTY_SET}  kept: 0  errors: 0}"
+        FAKE_REAP_DRY_RC="${REAP_DRY_RC-0}"
+        FAKE_REAP_APPLY_OUT="${REAP_APPLY_OUT-reaped: 1  kept: 0}"
+        FAKE_REAP_APPLY_RC="${REAP_APPLY_RC-0}"
+        FAKE_DOCKER_IDS="${DOCKER_IDS-}"
+        FAKE_DOCKER_MOUNTS="${DOCKER_MOUNTS-}"
+        FAKE_DOCKER_RC="${DOCKER_RC-0}"
+        FAKE_DOCKER_DIRTY="${DOCKER_DIRTY-}"
+        FLEET_DEPLOY_REPO="${REPO_OVERRIDE-gcotcheza/fixture}"
+        FLEET_DEPLOY_MERGE_SHA="${MERGE_SHA_ENV:+${MERGE_SHA_ENV}}"
+        GATE_SUITE_PASSED="${SUITE_PASSED_ENV:+${SUITE_PASSED_ENV}}"
+        GATE_ARMED="${ARMED_ENV:+1}"
+        DEPLOY_SUCCEEDED="${SUCCEEDED_ENV:+1}"
+        DEPLOY_LOG_DIR="${LOG_DIR_SEAM-${LOGS}}"
         DEPLOY_LOG_ROOT="${LOG_DIR_SEAM+${CASE}/logroot}"
     )
 }
@@ -299,8 +306,6 @@ armed() { printf "GATE_LEDGER_GIT='git -C %s'; gate_ledger_arm; %s" "${ROOT}" "$
 BY_HAND=''
 GH_FAIL=''
 EXTRA=''
-# Launcher words read these, so each is set and reset at top level only, never in run_lib.
-LIB_TO=()
 unset LOG_DIR_SEAM REPO_OVERRIDE GHE_TOKEN_PATH
 MERGE_SHA_ENV=''
 SUITE_PASSED_ENV=''
@@ -1513,7 +1518,7 @@ contains 'and a clean one names its commit'"'"'s tree' "${OUT}" "TREE=$(git_at r
 
 # Card 714: the gate's tree is the developer's, so its config can name core.fsmonitor; both statuses force it off.
 fixture ledger-fsmonitor
-plant_program "${CASE}/fsmonitor" "${CASE}/fsmonitor-ran" 'exit 1'
+install -m 0755 -- "${SCRIPT_DIR}/test-bin/bait/fsmonitor" "${CASE}/fsmonitor"
 git_at config core.fsmonitor "${CASE}/fsmonitor"
 run_lib "GATE_LEDGER_GIT='git -C ${ROOT}'; printf 'SHA=%s\\n' \"\$(gate_ledger_sha)\" >&3"
 contains 'a gate tree whose config sets core.fsmonitor still names its commit' "${OUT}" "SHA=$(git_at rev-parse HEAD)"
@@ -1677,7 +1682,7 @@ absent 'and nothing after it runs (git failed)' "${OUT}" 'PAST THE DIRTY CHECK'
 
 # Card 714: ROOT is the app's checkout, so its config can name core.fsmonitor; both status checks force it off.
 fixture preflight-fsmonitor
-plant_program "${CASE}/fsmonitor" "${CASE}/fsmonitor-ran" 'exit 1'
+install -m 0755 -- "${SCRIPT_DIR}/test-bin/bait/fsmonitor" "${CASE}/fsmonitor"
 git_at config core.fsmonitor "${CASE}/fsmonitor"
 run_lib 'refuse_if_dirty; printf "PAST THE DIRTY CHECK\n" >&3'
 contains 'a checkout whose config sets core.fsmonitor passes the dirty check' "${OUT}" 'PAST THE DIRTY CHECK'
@@ -1871,7 +1876,7 @@ contains 'a HEAD on another branch is refused' "${OUT}" "REFUSED: ${ROOT}/.git/H
 unrecorded 'another branch'
 
 fixture record-head-hangs
-LIB_TO=(timeout 60); run_lib "${LAND}DEPLOY_GIT_AS='${SCRIPT_DIR}/test-bin/record-head-hangs/git-as'; DEPLOY_GIT_TIMEOUT=2; GATED=ledger; finish \"\$MERGE_SHA\""; LIB_TO=()
+run_lib_within 60 "${LAND}DEPLOY_GIT_AS='${SCRIPT_DIR}/test-bin/record-head-hangs/git-as'; DEPLOY_GIT_TIMEOUT=2; GATED=ledger; finish \"\$MERGE_SHA\""
 contains 'a HEAD read that never answers is refused as a timeout, not as no main sha' "${OUT}" \
     "REFUSED: git did not answer in 2s reading ${ROOT}/.git/HEAD: root's record ${CASE}/records/root.record is not written."
 unrecorded 'HEAD read timed out'
@@ -1938,7 +1943,7 @@ fifo_at() { rm -rf "${ROOT}/.git/$1"; mkdir -p "$(dirname "${ROOT}/.git/$1")"; m
 fixture record-head-fifo
 landed_at
 fifo_at HEAD
-LIB_TO=(timeout 30); run_lib "MERGE_SHA=${MERGE_SHA}; GATED=ledger; finish \"\$MERGE_SHA\""; LIB_TO=()
+run_lib_within 30 "MERGE_SHA=${MERGE_SHA}; GATED=ledger; finish \"\$MERGE_SHA\""
 equals 'a FIFO at .git/HEAD is refused, not waited on' "RC=${RC}" 'RC=1'
 contains 'and as no main sha' "${OUT}" "REFUSED: ${ROOT}/.git/HEAD reads no main sha, not ${MERGE_SHA}"
 
@@ -1961,25 +1966,25 @@ unrecorded 'readable .git link'
 fixture record-config-fifo
 landed_at
 fifo_at config
-LIB_TO=(timeout 30); run_lib "MERGE_SHA=${MERGE_SHA}; GATED=ledger; finish \"\$MERGE_SHA\""; LIB_TO=()
+run_lib_within 30 "MERGE_SHA=${MERGE_SHA}; GATED=ledger; finish \"\$MERGE_SHA\""
 equals 'a FIFO at .git/config is refused, not waited on' "RC=${RC}" 'RC=1'
 unrecorded 'config FIFO'
 
 fixture dirty-head-fifo
 fifo_at HEAD
-LIB_TO=(timeout 30); run_lib 'refuse_if_dirty; printf "PAST THE DIRTY CHECK\n" >&3'; LIB_TO=()
+run_lib_within 30 'refuse_if_dirty; printf "PAST THE DIRTY CHECK\n" >&3'
 equals 'refuse_if_dirty: a FIFO at .git/HEAD is refused, not waited on' "RC=${RC}" 'RC=1'
 contains 'refuse_if_dirty: and says why' "${OUT}" "REFUSED: $(plain_refusal)."
 
 fixture tracked-head-fifo
 fifo_at HEAD
-LIB_TO=(timeout 30); run_lib 'deploy_refuse_if_tracked_dirty; printf "PAST THE TRACKED CHECK\n" >&3'; LIB_TO=()
+run_lib_within 30 'deploy_refuse_if_tracked_dirty; printf "PAST THE TRACKED CHECK\n" >&3'
 equals 'tracked: a FIFO at .git/HEAD is refused, not waited on' "RC=${RC}" 'RC=1'
 contains 'tracked: and says why' "${OUT}" "REFUSED: $(plain_refusal)."
 
 fixture resolve-head-fifo
 fifo_at HEAD
-LIB_TO=(timeout 30); run_lib 'resolve'; LIB_TO=()
+run_lib_within 30 'resolve'
 equals 'resolve: a FIFO at .git/HEAD is refused before the fetch, not waited on' "RC=${RC}" 'RC=1'
 contains 'resolve: and says why' "${OUT}" "REFUSED: $(plain_refusal)."
 
@@ -2138,7 +2143,7 @@ config_refused 'hooks: a .git/hooks that is a symlink' "REFUSED: ${ROOT}/.git/ho
 
 fixture git-bounded-hang
 started=${SECONDS}
-LIB_TO=(timeout 60); run_lib "GIT='${SCRIPT_DIR}/test-bin/hang/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"; LIB_TO=()
+run_lib_within 60 "GIT='${SCRIPT_DIR}/test-bin/hang/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"
 took=$((SECONDS - started))
 equals 'bounded: a git that never answers is refused' "RC=${RC}" 'RC=1'
 contains 'bounded: and the refusal says git did not answer' "${OUT}" \
@@ -2148,13 +2153,13 @@ if [ "${took}" -lt 15 ]; then pass "bounded: and it took ${took}s, not the git's
 
 fixture git-bounded-alternates-fifo
 fifo_at objects/info/alternates
-LIB_TO=(timeout 60); run_lib 'DEPLOY_GIT_TIMEOUT=2; resolve'; LIB_TO=()
+run_lib_within 60 'DEPLOY_GIT_TIMEOUT=2; resolve'
 equals 'bounded: a FIFO at objects/info/alternates, past the fast path, is refused' "RC=${RC}" 'RC=1'
 contains 'bounded: and real git is named as the one that did not answer' "${OUT}" \
     "REFUSED: git did not answer in 2s: git -C ${ROOT} ${SEAM_WORDS} fetch origin"
 
 fixture git-bounded-zero
-LIB_TO=(timeout 60); run_lib 'DEPLOY_GIT_TIMEOUT=0; refuse_if_dirty; printf "PAST THE DIRTY CHECK\n" >&3'; LIB_TO=()
+run_lib_within 60 'DEPLOY_GIT_TIMEOUT=0; refuse_if_dirty; printf "PAST THE DIRTY CHECK\n" >&3'
 contains 'bounded: a timeout of 0, which timeout reads as none, is refused' "${OUT}" \
     "REFUSED: DEPLOY_GIT_TIMEOUT '0' is not a whole number of seconds from 1 to 99999"
 absent 'bounded: and nothing after it runs (timeout 0)' "${OUT}" 'PAST THE DIRTY CHECK'
@@ -2162,7 +2167,7 @@ absent 'bounded: and nothing after it runs (timeout 0)' "${OUT}" 'PAST THE DIRTY
 # A git that ignores TERM outlives timeout's TERM; the KILL five seconds later exits 137, not 124.
 fixture git-bounded-kill
 started=${SECONDS}
-LIB_TO=(timeout 60); run_lib "GIT='${SCRIPT_DIR}/test-bin/ignore-term/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=1; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"; LIB_TO=()
+run_lib_within 60 "GIT='${SCRIPT_DIR}/test-bin/ignore-term/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=1; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"
 took=$((SECONDS - started))
 contains 'bounded: a git that ignores TERM is killed and refused as not answering' "${OUT}" \
     "REFUSED: git did not answer in 1s: ${SCRIPT_DIR}/test-bin/ignore-term/git -C ${ROOT} ${SEAM_WORDS} status --porcelain"
@@ -2172,14 +2177,12 @@ if [ "${took}" -ge 5 ] && [ "${took}" -lt 20 ]; then pass "bounded: and it took 
 # A read-back that fails is refused, never read as empty output (a dirty tree read as clean).
 # Root reads a mode-000 file, so the case drops root's DAC override for its one shell.
 fixture git-bounded-readback
-readback_drop=()
-[ "$(id -u)" != 0 ] || readback_drop=(setpriv '--bounding-set=-dac_override,-dac_read_search' --)
 same_as_committed /srv/deploy-test/es-driver
 for which in out err; do
     case "${which}" in
-        out) OUT=$(ROOT="${ROOT}" GIT="${SCRIPT_DIR}/test-bin/readback/git-out" "${readback_drop[@]}" \
+        out) OUT=$(ROOT="${ROOT}" GIT="${SCRIPT_DIR}/test-bin/readback/git-out" setpriv --bounding-set=-dac_override,-dac_read_search -- \
             bash -c '. /srv/deploy-test/es-driver/summary.sh; . /srv/deploy-test/es-driver/preflight.sh; exec 3>&1; refuse_if_dirty; echo "PAST THE DIRTY CHECK"' 2>&1) ;;
-        err) OUT=$(ROOT="${ROOT}" GIT="${SCRIPT_DIR}/test-bin/readback/git-err" "${readback_drop[@]}" \
+        err) OUT=$(ROOT="${ROOT}" GIT="${SCRIPT_DIR}/test-bin/readback/git-err" setpriv --bounding-set=-dac_override,-dac_read_search -- \
             bash -c '. /srv/deploy-test/es-driver/summary.sh; . /srv/deploy-test/es-driver/preflight.sh; exec 3>&1; refuse_if_dirty; echo "PAST THE DIRTY CHECK"' 2>&1) ;;
     esac
     contains "bounded: a std${which} that cannot be read back is refused" "${OUT}" \
@@ -2203,19 +2206,19 @@ for read in 'test_scope_of:rev-parse HEAD' 'test_scope_of:diff --no-ext-diff' 't
     scope_fixture "git-bounded-ledger-${read%%:*}-${#read}" live ui
     scope_rows ci e2e
     hang_shim "${read#*:}"
-    LIB_TO=(timeout 30); run_lib "GATE_SHA=${SCOPE_SHA}; GATE_WHAT=head; GIT='${SCRIPT_DIR}/test-bin/hang-on/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; gated; printf 'PAST THE LEDGER READ\n' >&3"; LIB_TO=()
+    run_lib_within 30 "GATE_SHA=${SCOPE_SHA}; GATE_WHAT=head; GIT='${SCRIPT_DIR}/test-bin/hang-on/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; gated; printf 'PAST THE LEDGER READ\n' >&3"
     ledger_refused "${read%%:*}" "${read#*:}"
 done
 for read in ':.github/workflows/ci.yml' 'cat-file blob'; do
     fixture "git-bounded-ledger-github-e2e-${#read}"
     ghe_fixture "${HEAD_SHA}"
     hang_shim "${read}"
-    LIB_TO=(timeout 30); run_lib "resolve; GIT='${SCRIPT_DIR}/test-bin/hang-on/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; gated; printf 'PAST THE LEDGER READ\n' >&3"; LIB_TO=()
+    run_lib_within 30 "resolve; GIT='${SCRIPT_DIR}/test-bin/hang-on/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; gated; printf 'PAST THE LEDGER READ\n' >&3"
     ledger_refused github_e2e "${read}"
 done
 fixture git-bounded-ledger-same-tree
 hang_shim '^{tree}'
-LIB_TO=(timeout 30); run_lib "GIT='${SCRIPT_DIR}/test-bin/hang-on/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; github_e2e_same_tree ${HEAD_SHA} ${MERGE_SHA}; printf 'PAST THE LEDGER READ\n' >&3"; LIB_TO=()
+run_lib_within 30 "GIT='${SCRIPT_DIR}/test-bin/hang-on/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; github_e2e_same_tree ${HEAD_SHA} ${MERGE_SHA}; printf 'PAST THE LEDGER READ\n' >&3"
 ledger_refused github_e2e_same_tree '^{tree}'
 
 # A TERM while git hangs leaves neither named temp file, with and without the caller's own TERM trap.
@@ -2417,7 +2420,7 @@ contains 'keep= counts only at the start of a line, as the reapers read it' "${O
 
 cleanup_fixture cleanup-lane-label-fifo
 mkfifo "${CASE}/.fleet-scratch"
-LIB_TO=(timeout 30); run_lib "${CLEAN_CALL}"; LIB_TO=()
+run_lib_within 30 "${CLEAN_CALL}"
 equals 'a FIFO in place of the lane label is not waited on' "RC=${RC}" 'RC=0'
 contains 'and the worktree is kept, saying the label could not be read' "$(cat "${LOGFILE}")" \
     "CLEANUP keep laneKeep ${WT} (${CASE}/.fleet-scratch is not a plain file, so a keep= could not be ruled out)"
@@ -2448,9 +2451,7 @@ equals 'and it is still on disk' "$(on_disk "${WT}")" 'there'
 # The stub stands for a read that ran out its time, as one on a blocking file would.
 cleanup_fixture cleanup-lane-label-timeout
 printf 'repo=gcotcheza/fixture\npr=73\n' >"${CASE}/.fleet-scratch"
-printf '#!/bin/sh\nexit 124\n' >"${CASE}/timed-out"
-chmod +x "${CASE}/timed-out"
-run_lib "CLEANUP_TIMEOUT=${CASE}/timed-out; ${CLEAN_CALL}"
+run_lib "CLEANUP_TIMEOUT=${SCRIPT_DIR}/test-bin/timed-out/timeout; ${CLEAN_CALL}"
 contains 'a lane label whose read timed out keeps the worktree' "$(cat "${LOGFILE}")" \
     "CLEANUP keep laneKeep ${WT} (${CASE}/.fleet-scratch could not be read (exit 124), so a keep= could not be ruled out)"
 equals 'and it is still on disk' "$(on_disk "${WT}")" 'there'
@@ -2677,15 +2678,7 @@ contains 'through the pinned realpath a plain unused worktree is removed' "${OUT
 
 # The worktree vanishes after the status check: no real path, so nothing is ruled out.
 cleanup_fixture cleanup-realpath-unreadable
-mkdir -p "${CASE}/vanish"
-printf '#!/bin/sh
-git "$@"; rc=$?
-case " $* " in *" status "*) mv -- "%s" "%s.gone" ;; esac
-exit "$rc"
-' \
-    "${WT}" "${WT}" >"${CASE}/vanish/git"
-chmod 0755 "${CASE}/vanish/git"
-WT_GIT_SEAM="${CASE}/vanish/git"
+WT_GIT_SEAM="${SCRIPT_DIR}/test-bin/vanish/git"
 run_lib "${CLEAN_CALL}"
 contains 'a worktree whose real path cannot be read is kept, and the reason says so' "${OUT}" \
     'worktrees removed 0 kept 1 (realpath)'
@@ -2714,7 +2707,7 @@ equals 'and the checkout is still on disk' "$(on_disk "${ROOT}")" 'there'
 
 cleanup_fixture cleanup-worktree-fifo
 fifo_at worktrees/wt-pr/HEAD
-LIB_TO=(timeout 30); run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; exit 0"; LIB_TO=()
+run_lib_within 30 "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; exit 0"
 equals 'cleanup: a FIFO in a worktree'\''s admin directory is not waited on' "RC=${RC}" 'RC=0'
 contains 'cleanup: and it does not run, saying why' "${OUT}" "CLEANUP #73 did not run: $(plain_refusal)."
 equals 'cleanup: and the worktree is still on disk' "$(on_disk "${WT}")" 'there'
@@ -2744,7 +2737,7 @@ equals 'and that worktree is still on disk' "$(on_disk "${WT}")" 'there'
 cleanup_fixture cleanup-status-hangs
 WT_GIT_SEAM="${SCRIPT_DIR}/test-bin/status-hangs/git"
 started=${SECONDS}
-LIB_TO=(timeout 60); run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; DEPLOY_GIT_TIMEOUT=2; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}finish \"\$MERGE_SHA\""; LIB_TO=()
+run_lib_within 60 "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; DEPLOY_GIT_TIMEOUT=2; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}finish \"\$MERGE_SHA\""
 took=$((SECONDS - started))
 contains 'cleanup: a worktree whose git status never answers is kept, not waited on' "${OUT}" \
     'CLEANUP #73 worktrees removed 0 kept 1 (status)'
@@ -2755,10 +2748,9 @@ if [ "${took}" -lt 15 ]; then pass "cleanup: and it took ${took}s, not the git's
 # A timeout in the clean-up says so, and the clean-up makes no further git call on that question.
 cleanup_hang_run() { # the argv piece root's git hangs on; every call is logged to shim/argv
     hang_shim "$1"
-    run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; DEPLOY_GIT_TIMEOUT=2; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}GIT='${SCRIPT_DIR}/test-bin/hang-on/git -C ${ROOT}'; finish \"\$MERGE_SHA\""
+    run_lib_within 60 "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; DEPLOY_GIT_TIMEOUT=2; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}GIT='${SCRIPT_DIR}/test-bin/hang-on/git -C ${ROOT}'; finish \"\$MERGE_SHA\""
 }
 cleanup_fixture cleanup-merge-base-hangs
-LIB_TO=(timeout 60)
 cleanup_hang_run ' merge-base '
 contains 'cleanup: a merge-base that never answers is named as a timeout, not as a merge outside main' "${OUT}" \
     'CLEANUP #73 worktrees not examined (mergeInMain: merge-base: git did not answer in 2s) scratch not reaped (mergeInMain)'
@@ -2780,7 +2772,6 @@ cleanup_fixture cleanup-branch-r-hangs
 git_at worktree add -q "${CASE}/wt-side" side
 gh_json main side
 cleanup_hang_run ' branch -r '
-LIB_TO=()
 contains 'cleanup: a worktree whose branch -r never answers is kept' "${OUT}" 'worktrees removed 0 kept 1 (headOnRemote)'
 contains 'cleanup: and the deploy log names the timeout (branch -r)' "$(cat "${LOGFILE}")" \
     "CLEANUP keep headOnRemote ${CASE}/wt-side (branch -r: git did not answer in 2s, so no remote branch is known to contain head ${SIDE_SHA:0:7})"
@@ -2951,8 +2942,7 @@ cleanup_fixture cleanup-fsmonitor-forced-off
 mkdir -p "${ROOT}/.git/info"
 printf '.env*\n' >>"${ROOT}/.git/info/exclude"
 printf 'fixture\n' >"${WT}/.env"
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>%q\nexit 1\n' "${CASE}/fsmonitor-ran" >"${CASE}/fsmonitor"
-chmod 0755 "${CASE}/fsmonitor"
+install -m 0755 -- "${SCRIPT_DIR}/test-bin/bait/fsmonitor" "${CASE}/fsmonitor"
 git_at config extensions.worktreeConfig true
 git -C "${WT}" config --worktree core.fsmonitor "${CASE}/fsmonitor"
 run_lib "${CLEAN_CALL}"
@@ -2964,7 +2954,7 @@ equals 'and a plain status in that tree does run it, so the fixture is live' "$(
 
 # Card 714: worktree remove runs a status of its own in the tree, so it forces fsmonitor off too.
 cleanup_fixture cleanup-fsmonitor-remove
-plant_program "${CASE}/fsmonitor" "${CASE}/fsmonitor-ran" 'exit 1'
+install -m 0755 -- "${SCRIPT_DIR}/test-bin/bait/fsmonitor" "${CASE}/fsmonitor"
 git_at config extensions.worktreeConfig true
 git -C "${WT}" config --worktree core.fsmonitor "${CASE}/fsmonitor"
 run_lib "${CLEAN_CALL}"
@@ -2973,7 +2963,7 @@ equals 'and worktree remove did not run the fsmonitor program' "$(ran_or_not "${
 
 # Card 714: a clean filter is a program status runs even with fsmonitor off, so its tree is kept unread.
 cleanup_fixture cleanup-filter-kept
-plant_program "${CASE}/filter" "${CASE}/filter-ran" cat
+install -m 0755 -- "${SCRIPT_DIR}/test-bin/bait/filter" "${CASE}/filter"
 git_at config extensions.worktreeConfig true
 git -C "${WT}" config --worktree filter.x.clean "${CASE}/filter"
 mkdir -p "${ROOT}/.git/info"
@@ -2987,20 +2977,18 @@ equals 'and a status with fsmonitor off does run it, so the fixture is live' "$(
 
 # The find seam names the filter after status has run, so only the read just before remove sees it.
 cleanup_fixture cleanup-filter-late
-plant_program "${CASE}/filter" "${CASE}/filter-ran" cat
+install -m 0755 -- "${SCRIPT_DIR}/test-bin/bait/filter" "${CASE}/filter"
 git_at config extensions.worktreeConfig true
 mkdir -p "${ROOT}/.git/info"
 printf '* filter=x\n' >>"${ROOT}/.git/info/attributes"
 touch -d '2001-01-01' "${WT}/app/base.txt"
-printf '#!/bin/sh\ngit -C %q config --worktree filter.x.clean %q\nexec /usr/bin/find "$@"\n' "${WT}" "${CASE}/filter" >"${CASE}/find-late"
-chmod 0755 "${CASE}/find-late"
-run_lib "CLEANUP_FIND=${CASE}/find-late; ${CLEAN_CALL}"
+run_lib "CLEANUP_FIND=${SCRIPT_DIR}/test-bin/find-late/find; ${CLEAN_CALL}"
 contains 'a filter named after status but before remove still keeps the tree' "${OUT}" 'worktrees removed 0 kept 1 (filter)'
 equals 'and worktree remove never ran it' "$(ran_or_not "${CASE}/filter-ran")" 'never ran'
 
 # A filter may have an empty name, which `* filter=` selects: the read matches it too (ES #70 review).
 cleanup_fixture cleanup-filter-empty-name
-plant_program "${CASE}/filter" "${CASE}/filter-ran" cat
+install -m 0755 -- "${SCRIPT_DIR}/test-bin/bait/filter" "${CASE}/filter"
 git_at config extensions.worktreeConfig true
 git -C "${WT}" config --worktree 'filter..clean' "${CASE}/filter"
 mkdir -p "${ROOT}/.git/info"
@@ -3016,17 +3004,17 @@ equals 'and a status does run it, so the empty-name fixture is live' "$(ran_or_n
 # The tree's config.worktree names the hook folder by file, as a local one outranks the fleet's global.
 cleanup_fixture cleanup-remove-no-index-hook
 mkdir -p "${CASE}/hooks"
-plant_program "${CASE}/hooks/post-index-change" "${CASE}/hook-ran" 'exit 0'
+install -m 0755 -- "${SCRIPT_DIR}/test-bin/bait/post-index-change" "${CASE}/hooks/post-index-change"
 git_at config extensions.worktreeConfig true
 printf '[core]\n\thooksPath = %s\n' "${CASE}/hooks" >>"$(git -C "${WT}" rev-parse --path-format=absolute --git-path config.worktree)"
 touch -d '2001-01-01' "${WT}/app/base.txt"
 git -C "${WT}" status --porcelain >/dev/null 2>&1
-equals 'a status that takes locks in that tree fires the hook, so the fixture is live' "$(ran_or_not "${CASE}/hook-ran")" 'ran'
-rm -f -- "${CASE}/hook-ran"
+equals 'a status that takes locks in that tree fires the hook, so the fixture is live' "$(ran_or_not "${CASE}/hooks/post-index-change-ran")" 'ran'
+rm -f -- "${CASE}/hooks/post-index-change-ran"
 touch -d '2002-01-01' "${WT}/app/base.txt"
 run_lib "${CLEAN_CALL}"
 contains 'a clean worktree whose hooks name post-index-change is removed' "${OUT}" 'worktrees removed 1 kept 0 (none)'
-equals 'and worktree remove never fired the hook' "$(ran_or_not "${CASE}/hook-ran")" 'never ran'
+equals 'and worktree remove never fired the hook' "$(ran_or_not "${CASE}/hooks/post-index-change-ran")" 'never ran'
 
 # A filter in the system config only root could have written is root's own and keeps nothing.
 cleanup_fixture cleanup-filter-system
