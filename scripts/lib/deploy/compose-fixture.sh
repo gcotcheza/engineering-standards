@@ -20,9 +20,12 @@ C_UID='' C_TIMEOUT=''
 # A run directory shaped like fleet-deploy's export, a stub docker that records its argv and
 # answers `config` with the case's JSON, and an app tree root never reads a compose file from.
 COMPOSE_SHA=1111111111111111111111111111111111111111
-cfx() {
-    CF="${WORK}/compose-$1"
-    CRUN="${CF}/${C_RUNDIR:-run}" CROOT="${CF}/www/demo" CENV="${CF}/app-env/demo.env" CBINDS="${CF}/app-binds/demo"
+# Fixed here, never inherited: each cfx rebuilds the one case directory, and a case that names its own
+# run directory sets CRUN at top level before its cfx.
+CF="${WORK}/case"
+CRUN="${CF}/run" CROOT="${CF}/www/demo" CENV="${CF}/app-env/demo.env" CBINDS="${CF}/app-binds/demo"
+cfx() { # <case>: the name is the caller's label; every case rebuilds CF
+    rm -rf "${CF:?}"
     mkdir -p "${CRUN}/scripts/lib/deploy" "${CRUN}/compose" "${CRUN}/buildcheck/docker/app" "${CROOT}/docker/app" "${CF}/app-env" "${CF}/app-binds" "${CF}/bin"
     chmod 755 "${CF}/app-binds"
     cp "${LIB_DIR}/compose.sh" "${LIB_DIR}/config-cache.sh" "${LIB_DIR}/ownership.sh" "${CRUN}/scripts/lib/deploy/"

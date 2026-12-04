@@ -416,7 +416,7 @@ crun "${INIT}; deploy_compose up -d"
 contains 'binds up: the policy at up reads the same list' "${ARGV}" "--env-file ${CENV} up -d"
 
 drun() { # direct run mode, as a job's text calls it
-    OUT="$(${C_TIMEOUT:+timeout "${C_TIMEOUT}"} env -i PATH=/usr/bin:/bin FLEET_DEPLOY_REPO=gcotcheza/demo ${C_UID:+DEPLOY_ROOT_UID=${C_UID}} bash -- "${CRUN}/scripts/lib/deploy/compose.sh" "$@" 2>&1)"
+    OUT="$(${C_TIMEOUT:+timeout "${C_TIMEOUT}"} env -i PATH=/usr/bin:/bin FLEET_DEPLOY_REPO=gcotcheza/demo DEPLOY_ROOT_UID="${C_UID:+${C_UID}}" bash -- "${CRUN}/scripts/lib/deploy/compose.sh" "$@" 2>&1)"
     ARGV="$(cat "${CF}/bin/argv" 2>/dev/null)"
 }
 cfx direct-ok
@@ -506,9 +506,11 @@ policy_case network_ipam '.networks = {n: {ipam: {config: [{subnet: "10.0.0.0/8"
 policy_case allow_value '.services.app.security_opt = ["apparmor:unconfined"]' 'compose app sets security_opt,'
 
 # The project is the app root names (FLEET_DEPLOY_REPO), forced with -p; volume and network names carry its prefix.
-C_RUNDIR=run.Ab12Cd34 cfx export-dir
+CRUN="${CF}/run.Ab12Cd34"
+cfx export-dir
 crun "${INIT}; deploy_compose up -d"
 contains 'export dir: the project is the app, not the run.* directory the files sit in' "${ARGV}" "compose --project-directory ${CROOT} -p demo -f ${CF}/run.Ab12Cd34/compose/docker-compose.yml --env-file ${CENV} up -d"
+CRUN="${CF}/run"
 cfx repo-other
 C_EXTRA='FLEET_DEPLOY_REPO=gcotcheza/other'
 crun "${INIT}"
@@ -624,7 +626,7 @@ equals 'compose: and exits 0 (dash path)' "${RC}" 0
 
 # --- card 1031: a compose call running artisan config:cache or optimize leaves the cached config owner-only ---
 hcall() { # hcall ARGS…: a direct run of compose ARGS; OUT ends with RC=, CACHE_MODE is the cache's mode after it
-    OUT="$(env -i PATH=/usr/bin:/bin FLEET_DEPLOY_REPO=gcotcheza/demo ${C_UID:+DEPLOY_ROOT_UID=${C_UID}} \
+    OUT="$(env -i PATH=/usr/bin:/bin FLEET_DEPLOY_REPO=gcotcheza/demo DEPLOY_ROOT_UID="${C_UID:+${C_UID}}" \
         bash -- "${CRUN}/scripts/lib/deploy/compose.sh" run "${CROOT}" "${CF}/bin/docker" "${CENV}" docker-compose.yml -- "$@" 2>&1; printf 'RC=%s\n' "$?")"
     CACHE_MODE="$(stat -c %a -- "${CROOT}/bootstrap/cache/config.php" 2>&1)"
 }
