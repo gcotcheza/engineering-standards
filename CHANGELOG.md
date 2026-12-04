@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-04 — W11: held items are repeated only in replies to Ghie (VERSION 2026-12-04)
+**Card 1678** (Ghie, 2026-12-04, relayed by the advisor). W11's check told a holding session to open every
+reply to Ghie with each unacknowledged item, and sessions repeated the list in every turn, including turns a
+peer, a timer or a tool notice started. A session now lists those items only when it replies to a message from
+Ghie, one plain sentence each; acknowledgement and the journal line are unchanged. The ruling binds every box,
+the dev box included. `SOURCES.md`'s W11 row quotes it. The standards text moved, so `VERSION` moves with it.
+Decision: `held-items-repeat-only-to-ghie`.
+
 ## 2026-12-01 — T9's check runs its awk programs from files (deploy-lib VERSION 2026-12-01.3; the standard is unchanged and VERSION is not bumped)
 **Card 1519.** `scripts/gate-image-tags.sh` keeps its seven awk programs in `scripts/gate-image-tags.d/`, one
 file each, and runs each as `awk -f /srv/engineering-standards/scripts/gate-image-tags.d/<name>.awk`, written out,
