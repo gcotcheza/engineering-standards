@@ -1,0 +1,9 @@
+#!/bin/sh
+# Answers the read-only run and the --apply run separately, and records its argv:
+# --expect is an argument, so only the argv proves it was passed.
+printf '%s\n' "$*" >>"${FAKE_REAP_ARGV_LOG}"
+case " $* " in
+    *' --apply '*) printf '%s\n' "${FAKE_REAP_APPLY_OUT}"; exit "${FAKE_REAP_APPLY_RC:-0}" ;;
+esac
+printf '%s\n' "${FAKE_REAP_DRY_OUT}"
+exit "${FAKE_REAP_DRY_RC:-0}"

@@ -1,0 +1,5 @@
+#!/bin/sh
+# --status answers whatever the case asked for, and always on more than one line:
+# pre-flight quotes the serializer's first line, not its report.
+[ "$1" = '--status' ] && { printf '%s\nlast: label=noise\n' "${FAKE_HEAVY_STATUS:-free}"; exit 0; }
+exit 0

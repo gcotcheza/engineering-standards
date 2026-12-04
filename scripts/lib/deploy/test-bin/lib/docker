@@ -1,0 +1,9 @@
+#!/bin/sh
+# FAKE_DOCKER_DIRTY names a tracked file this fake appends to, which is how the
+# dirty-after-the-check case reaches `worktree remove` with a modified tree.
+[ -n "${FAKE_DOCKER_DIRTY:-}" ] && printf 'dirtied after the dirty check\n' >>"${FAKE_DOCKER_DIRTY}"
+case "$1" in
+    ps) printf '%s\n' "${FAKE_DOCKER_IDS}" ;;
+    inspect) printf '%s\n' "${FAKE_DOCKER_MOUNTS}" ;;
+esac
+exit "${FAKE_DOCKER_RC:-0}"

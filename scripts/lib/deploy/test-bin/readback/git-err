@@ -1,0 +1,4 @@
+#!/bin/sh
+# A status whose stderr cannot be read back.
+echo "warning: noise" >&2
+chmod 000 /proc/self/fd/2

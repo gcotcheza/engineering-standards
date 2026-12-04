@@ -1,0 +1,20 @@
+#!/bin/sh
+[ -n "${FAKE_GH_ARGV_LOG:-}" ] && printf '%s\n' "$*" >>"${FAKE_GH_ARGV_LOG}"
+# The GitHub e2e route: check runs and one workflow run per check suite, from saved JSON.
+if [ "$1" = api ]; then
+    [ "${GH_TOKEN:-}" = "$(cat "${FAKE_GHE_DIR}/token.expected" 2>/dev/null)" ] && echo token-matches >>"${FAKE_GHE_DIR}/token.seen"
+    for a; do case $a in check_suite_id=*) suite=${a#check_suite_id=} ;; */commits/*/check-runs) sha=${a%/check-runs}; sha=${sha##*/} ;; esac; done
+    checks="${FAKE_GHE_DIR}/checks-${sha:-none}.json"
+    [ -f "${checks}" ] || checks="${FAKE_GHE_DIR}/checks.json"
+    case " $* " in
+        *'/check-runs '*) cat "${checks}"; exit "${FAKE_GHE_RC:-0}" ;;
+        *'/actions/runs '*) cat "${FAKE_GHE_DIR}/runs-${suite:-none}.json"; exit "${FAKE_GHE_RUNS_RC:-0}" ;;
+    esac
+    exit 1
+fi
+case " $* " in
+    *' -R '*) : ;;
+    *) echo 'gh: no repository resolved (use -R owner/repo)' >&2; exit 1 ;;
+esac
+[ -n "${FAKE_GH_FAIL:-}" ] && { echo 'gh: no such pull request' >&2; exit 1; }
+cat "${FAKE_GH_JSON}"

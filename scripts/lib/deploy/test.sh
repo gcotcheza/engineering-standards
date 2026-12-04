@@ -52,10 +52,6 @@ WORK_PARENT="${DEPLOY_LIB_TEST_TMP:-/srv/worker-scratch}"
 case "${WORK_PARENT}" in /*) ;; *) printf 'DEPLOY_LIB_TEST_TMP must be an absolute path: %s\n' "${WORK_PARENT}" >&2; exit 1 ;; esac
 WORK="$(mktemp -d -p "${WORK_PARENT}" deploy-lib-test.XXXXXXXX)" || { printf 'cannot make a work directory under %s\n' "${WORK_PARENT}" >&2; exit 1; }
 trap 'rm -rf "${WORK:?}"' EXIT
-# Fixed here, never inherited: every case's fakes and driver are rewritten in these two directories.
-BIN="${WORK}/bin"
-CASE_LIB="${WORK}/lib"
-DRIVER_DIR=''
 # The lane label the scratch lint accepts for a lane with no PR (card 537); FLEET_SCRATCH_OWNER is its seam.
 SCRATCH_LABEL="$(printf 'kind=lane\ncard=537\nowner=%s' "${FLEET_SCRATCH_OWNER:-pv}")"
 printf '%s\n' "${SCRATCH_LABEL}" >"${WORK}/.fleet-scratch" || { printf 'cannot label the work directory %s\n' "${WORK}" >&2; exit 1; }
@@ -101,106 +97,40 @@ absent 'a clean backslash-ended last line passes the bypass scan' "${BYPASSES}" 
 BIG="needle$(printf '\nfiller%.0s' {1..200000})"
 equals 'matches sees a match on line 1 of a big output' "$( (matches x "${BIG}" 'needle') 2>/dev/null | grep -c '^ok ')" 1
 
-write_driver() {
-    rm -rf "${CASE_LIB:?}"
-    mkdir -p "${CASE_LIB}"
-    cp "${LIB_DIR}/summary.sh" "${LIB_DIR}/resolve.sh" "${LIB_DIR}/ledger.sh" \
-       "${LIB_DIR}/preflight.sh" "${LIB_DIR}/cleanup.sh" "${CASE_LIB}/"
-    cat >"${CASE_LIB}/driver.sh" <<'SH'
-#!/usr/bin/env bash
-set -u
-D="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-. "${D}/summary.sh"
-. "${D}/resolve.sh"
-. "${D}/ledger.sh"
-. "${D}/preflight.sh"
-. "${D}/cleanup.sh"
-printf 'LIBS SOURCED\n'
-ROOT=$DEPLOY_ROOT
-GIT=$DEPLOY_GIT
-GH=$DEPLOY_GH
-HEAVY=$DEPLOY_HEAVY
-LEDGER=$DEPLOY_LEDGER
-WT_GIT=$DEPLOY_WT_GIT
-REAP=$DEPLOY_REAP
-DOCKER=$DEPLOY_DOCKER
-PROC_ROOT=$DEPLOY_PROC_ROOT
-CLEANUP_ROOT_UID=$DEPLOY_ROOT_UID
-PR=$FAKE_PR
-BY_HAND=$FAKE_BY_HAND
-BEFORE=$FAKE_BEFORE
-GATED=''
-HEAD_SHA=''
-MERGE_SHA=''
-cd "$ROOT" || exit 64
-deploy_log_open "$PR"
-eval "$FAKE_CALLS"
-SH
-    chmod 0755 "${CASE_LIB}/driver.sh"
+# The driver is test-bin/lib/driver, run only from root-owned copies beside the libs it sources; every fake
+# is a committed file under test-bin/<case>/ run by its literal path (decision: deploy-lib-driver-runs-from-a-fixed-root-copy).
+# root_dir <path> <mode>: made if absent; refused unless a real directory, owned by root, with that mode.
+root_dir() {
+    [ -e "$1" ] || [ -L "$1" ] || mkdir -m "$2" -- "$1" || return 1
+    if [ -L "$1" ] || [ ! -d "$1" ] || [ "$(stat -c '%u %a' -- "$1")" != "0 $2" ]; then
+        printf 'REFUSED: %s is not a real directory owned by root with mode %s\n' "$1" "$2" >&2
+        return 1
+    fi
 }
-
-write_fakes() {
-    cat >"${BIN}/gh" <<'SH'
-#!/bin/sh
-[ -n "${FAKE_GH_ARGV_LOG:-}" ] && printf '%s\n' "$*" >>"${FAKE_GH_ARGV_LOG}"
-# The GitHub e2e route: check runs and one workflow run per check suite, from saved JSON.
-if [ "$1" = api ]; then
-    [ "${GH_TOKEN:-}" = "$(cat "${FAKE_GHE_DIR}/token.expected" 2>/dev/null)" ] && echo token-matches >>"${FAKE_GHE_DIR}/token.seen"
-    for a; do case $a in check_suite_id=*) suite=${a#check_suite_id=} ;; */commits/*/check-runs) sha=${a%/check-runs}; sha=${sha##*/} ;; esac; done
-    checks="${FAKE_GHE_DIR}/checks-${sha:-none}.json"
-    [ -f "${checks}" ] || checks="${FAKE_GHE_DIR}/checks.json"
-    case " $* " in
-        *'/check-runs '*) cat "${checks}"; exit "${FAKE_GHE_RC:-0}" ;;
-        *'/actions/runs '*) cat "${FAKE_GHE_DIR}/runs-${suite:-none}.json"; exit "${FAKE_GHE_RUNS_RC:-0}" ;;
-    esac
-    exit 1
-fi
-case " $* " in
-    *' -R '*) : ;;
-    *) echo 'gh: no repository resolved (use -R owner/repo)' >&2; exit 1 ;;
-esac
-[ -n "${FAKE_GH_FAIL:-}" ] && { echo 'gh: no such pull request' >&2; exit 1; }
-cat "${FAKE_GH_JSON}"
-SH
-    # --status answers whatever the case asked for, and always on more than one line:
-    # pre-flight quotes the serializer's first line, not its report.
-    cat >"${BIN}/heavy-work" <<'SH'
-#!/bin/sh
-[ "$1" = '--status' ] && { printf '%s\nlast: label=noise\n' "${FAKE_HEAVY_STATUS:-free}"; exit 0; }
-exit 0
-SH
-    # The reaper fake answers the read-only run and the --apply run separately, and
-    # records its argv: --expect is an argument, so only the argv proves it was passed.
-    cat >"${BIN}/reap" <<'SH'
-#!/bin/sh
-printf '%s\n' "$*" >>"${FAKE_REAP_ARGV_LOG}"
-case " $* " in
-    *' --apply '*) printf '%s\n' "${FAKE_REAP_APPLY_OUT}"; exit "${FAKE_REAP_APPLY_RC:-0}" ;;
-esac
-printf '%s\n' "${FAKE_REAP_DRY_OUT}"
-exit "${FAKE_REAP_DRY_RC:-0}"
-SH
-    # FAKE_DOCKER_DIRTY names a tracked file this fake appends to, which is how the
-    # dirty-after-the-check case reaches `worktree remove` with a modified tree.
-    cat >"${BIN}/docker" <<'SH'
-#!/bin/sh
-[ -n "${FAKE_DOCKER_DIRTY:-}" ] && printf 'dirtied after the dirty check\n' >>"${FAKE_DOCKER_DIRTY}"
-case "$1" in
-    ps) printf '%s\n' "${FAKE_DOCKER_IDS}" ;;
-    inspect) printf '%s\n' "${FAKE_DOCKER_MOUNTS}" ;;
-esac
-exit "${FAKE_DOCKER_RC:-0}"
-SH
-    # git-as: git as the named user, refusing a tree another user owns (exit 3), as the real one does.
-    cat >"${BIN}/git-as" <<'SH'
-#!/bin/sh
-u=$1
-shift
-[ "$1" != -C ] || [ "$(stat -c %U "$2")" = "$u" ] || exit 3
-exec runuser -u "$u" -- env -u HOME git "$@"
-SH
-    chmod 0755 "${BIN}"/*
+DRIVER_LIBS='summary.sh resolve.sh ledger.sh preflight.sh cleanup.sh'
+# copy_driver <dir> <mode>: the committed driver and the libs under test, each write after a root_dir check.
+copy_driver() {
+    local f
+    root_dir "$1" "$2" || exit 1
+    install -m 0644 -- "${SCRIPT_DIR}/test-bin/lib/driver" "$1/driver" || exit 1
+    for f in ${DRIVER_LIBS}; do
+        root_dir "$1" "$2" || exit 1
+        install -m 0644 -- "${LIB_DIR}/${f}" "$1/${f}" || exit 1
+    done
 }
+# same_as_committed <dir>: run just before a launch; any byte that differs stops the suite.
+same_as_committed() {
+    local f
+    cmp -s -- "${SCRIPT_DIR}/test-bin/lib/driver" "$1/driver" || { printf 'REFUSED: %s/driver differs from test-bin/lib/driver\n' "$1" >&2; exit 1; }
+    for f in ${DRIVER_LIBS}; do
+        cmp -s -- "${LIB_DIR}/${f}" "$1/${f}" || { printf 'REFUSED: %s/%s differs from %s/%s\n' "$1" "${f}" "${LIB_DIR}" "${f}" >&2; exit 1; }
+    done
+}
+root_dir /srv/deploy-test 755 || exit 1
+root_dir /srv/deploy-test/es-driver 700 || exit 1
+rm -f -- /srv/deploy-test/es-driver/driver /srv/deploy-test/es-driver/summary.sh /srv/deploy-test/es-driver/resolve.sh \
+    /srv/deploy-test/es-driver/ledger.sh /srv/deploy-test/es-driver/preflight.sh /srv/deploy-test/es-driver/cleanup.sh
+copy_driver /srv/deploy-test/es-driver 700
 
 # A checkout on L, origin/main on the merge M of the pull request head H. Nothing
 # here is a real checkout: every path is under mktemp -d.
@@ -246,8 +176,7 @@ fixture() {
     ROOT="${CASE}/root"
     LEDGER="${CASE}/ledger"
     LOGS="${CASE}/logs"
-    rm -rf "${BIN:?}"
-    mkdir -p "${BIN}" "${LOGS}"
+    mkdir -p "${LOGS}"
     : >"${LEDGER}"
 
     fixture_template "${2:-plain}"
@@ -268,15 +197,23 @@ fixture() {
         "${HEAD_SHA}" "${MERGE_SHA}" >"${CASE}/gh.json"
     printf '%s ci 2026-09-18T20:00:00Z 0 -\n%s e2e 2026-09-18T20:30:00Z 0 -\n' \
         "${HEAD_SHA}" "${HEAD_SHA}" >"${LEDGER}"
-    write_fakes
-    write_driver
 }
 
+# run_lib <calls>: the root copy of the driver evals <calls> with every seam on a committed fake.
 run_lib() {
+    lib_env "$1"
+    same_as_committed /srv/deploy-test/es-driver
+    OUT="$("${LIB_TO[@]}" env "${LIB_ENV[@]}" bash -- /srv/deploy-test/es-driver/driver 2>&1)"
+    RC=$?
+    lib_done
+}
+# lib_env <calls>: LIB_ENV, the environment of one driver run. FAKE_CASE carries data, never a program.
+lib_env() {
     ARGVFILE="${CASE}/gh-argv.log"
     REAPARGV="${CASE}/reap-argv.log"
-    OUT="$("${LIB_TO[@]}" env \
-        PATH="${BIN}:${PATH}" \
+    LIB_ENV=(
+        FAKE_CASE="${CASE}"
+        FAKE_GIT_HANG_ON="${GIT_HANG_ON-}"
         FAKE_GH_JSON="${CASE}/gh.json" \
         FAKE_GH_FAIL="${GH_FAIL:-}" \
         FAKE_GH_ARGV_LOG="${ARGVFILE}" \
@@ -294,14 +231,14 @@ run_lib() {
         DEPLOY_ROOT="${ROOT}" \
         DEPLOY_RECORD_ROOT="${CASE}/records" \
         DEPLOY_GIT="git -C ${ROOT}" \
-        DEPLOY_GIT_AS="${BIN}/git-as" \
+        DEPLOY_GIT_AS="${SCRIPT_DIR}/test-bin/lib/git-as" \
         DEPLOY_APP_USER="${APP_USER_SEAM-root}" \
-        DEPLOY_GH="${BIN}/gh" \
-        DEPLOY_HEAVY="${BIN}/heavy-work" \
+        DEPLOY_GH="${SCRIPT_DIR}/test-bin/lib/gh" \
+        DEPLOY_HEAVY="${SCRIPT_DIR}/test-bin/lib/heavy-work" \
         DEPLOY_LEDGER="${LEDGER}" \
         DEPLOY_WT_GIT="${WT_GIT_SEAM-git}" \
-        DEPLOY_REAP="${REAP_SEAM-${BIN}/reap}" \
-        DEPLOY_DOCKER="${DOCKER_SEAM-${BIN}/docker}" \
+        DEPLOY_REAP="${REAP_SEAM-${SCRIPT_DIR}/test-bin/lib/reap}" \
+        DEPLOY_DOCKER="${DOCKER_SEAM-${SCRIPT_DIR}/test-bin/lib/docker}" \
         DEPLOY_PROC_ROOT="${PROC_ROOT_SEAM-${CASE}/proc}" \
         DEPLOY_ROOT_UID="${ROOT_UID_SEAM-61234}" \
         FAKE_REAP_ARGV_LOG="${REAPARGV}" \
@@ -319,9 +256,10 @@ run_lib() {
         GATE_ARMED="${ARMED_ENV:+1}" \
         DEPLOY_SUCCEEDED="${SUCCEEDED_ENV:+1}" \
         DEPLOY_LOG_DIR="${LOG_DIR_SEAM-${LOGS}}" \
-        DEPLOY_LOG_ROOT="${LOG_DIR_SEAM+${CASE}/logroot}" \
-        bash -- "${DRIVER_DIR:-${CASE_LIB}}/driver.sh" 2>&1)"
-    RC=$?
+        DEPLOY_LOG_ROOT="${LOG_DIR_SEAM+${CASE}/logroot}"
+    )
+}
+lib_done() {
     LOGFILE="$(find "${LOGS}" "${CASE}/logroot" -name '*.log' -printf '%T@ %p\n' 2>/dev/null \
         | sort -rn | head -1 | cut -d' ' -f2-)"
     BY_HAND=''
@@ -333,7 +271,7 @@ run_lib() {
     unset WT_GIT_SEAM REAP_SEAM DOCKER_SEAM PROC_ROOT_SEAM ROOT_UID_SEAM APP_USER_SEAM
     unset REAP_DRY_OUT REAP_DRY_RC REAP_APPLY_OUT REAP_APPLY_RC
     unset DOCKER_IDS DOCKER_MOUNTS DOCKER_RC DOCKER_DIRTY
-    unset GHE_RC GHE_RUNS_RC
+    unset GHE_RC GHE_RUNS_RC GIT_HANG_ON
 }
 
 # The one not-green refusal, written out once: it names the kind that is missing, what
@@ -354,7 +292,6 @@ EXTRA=''
 LIB_TO=()
 unset LOG_DIR_SEAM REPO_OVERRIDE GHE_TOKEN_PATH
 MERGE_SHA_ENV=''
-DRIVER_DIR=''
 SUITE_PASSED_ENV=''
 ARMED_ENV=''
 SUCCEEDED_ENV=''
@@ -375,10 +312,8 @@ grew() {
 SUITE_CLEAN_BEFORE="$(clean_lines)"
 
 # App users are capped at 30 hook calls a minute and this suite makes about 250.
-mkdir -p "${WORK}/notroot"
-printf '#!/bin/sh\necho 1000\n' >"${WORK}/notroot/id"
-chmod 0755 "${WORK}/notroot/id"
-OUT="$(PATH="${WORK}/notroot:${PATH}" LIB_TEST_ROOT_PROBE=1 bash -- "${SCRIPT_DIR}/test.sh" 2>&1)"
+# A PATH with no id on it: the root check reads an empty uid, which is not 0.
+OUT="$(PATH=/nonexistent LIB_TEST_ROOT_PROBE=1 /bin/bash -- "${SCRIPT_DIR}/test.sh" 2>&1)"
 RC=$?
 contains 'a run that is not root is refused, naming the ruling' "${OUT}" \
     'lib test.sh commits through the fleet hook: run it as root (advisor ruling 2026-10-03)'
@@ -470,84 +405,70 @@ contains 'FLEET_DEPLOY_MERGE_SHA other than gh'"'"'s merge commit is refused' "$
 absent 'and nothing resolves' "${OUT}" 'RESOLVED #73'
 
 # --- 1c. the self-location guard: root runs no copy anyone else can write (backlog 317) ---
-# relib <dir>: a copy of the libs and the driver in <dir>, made by root.
-relib() { mkdir -p "$1"; cp -p "${CASE_LIB}/"*.sh "$1/"; }
+# The five refusals run as nobody in src-test.sh (scripts/check.sh step 11b); the three runs stay here.
+SRC_TEST_CASES='src-app-owned src-lib-app-owned src-group-writable src-symlink src-old-command'
+# shellcheck disable=SC2086
+printf 'skip %s src-* cases dropped from this suite, run as nobody by src-test.sh: %s\n' "$(printf '%s\n' ${SRC_TEST_CASES} | grep -c .)" "${SRC_TEST_CASES}"
+# src_case <case>: a fresh /srv/deploy-test/es-src-cases/<case>, wiped only after root_dir has checked it.
+src_case() {
+    root_dir /srv/deploy-test/es-src-cases 755 || exit 1
+    root_dir "/srv/deploy-test/es-src-cases/$1" 755 || exit 1
+    rm -rf -- "/srv/deploy-test/es-src-cases/$1" || exit 1
+    root_dir "/srv/deploy-test/es-src-cases/$1" 755 || exit 1
+}
 
 fixture src-root-700
-relib "${CASE}/r700/lib"; chmod 700 "${CASE}/r700" "${CASE}/r700/lib"
-DRIVER_DIR="${WORK}/src-root-700/r700/lib"
-run_lib 'say "RAN FROM ROOT 700"'
-DRIVER_DIR=''
+src_case src-root-700
+root_dir /srv/deploy-test/es-src-cases/src-root-700/r700 700 || exit 1
+root_dir /srv/deploy-test/es-src-cases/src-root-700/r700/lib 700 || exit 1
+copy_driver /srv/deploy-test/es-src-cases/src-root-700/r700/lib 700
+lib_env 'say "RAN FROM ROOT 700"'
+same_as_committed /srv/deploy-test/es-src-cases/src-root-700/r700/lib
+OUT="$(env "${LIB_ENV[@]}" bash -- /srv/deploy-test/es-src-cases/src-root-700/r700/lib/driver 2>&1)"
+RC=$?
+lib_done
 contains 'a copy in a root 700 directory runs' "${OUT}" 'RAN FROM ROOT 700'
 
-fixture src-app-owned
-relib "${CASE}/app/lib"; chown -R nobody "${CASE}/app"
-DRIVER_DIR="${WORK}/src-app-owned/app/lib"
-run_lib 'say "RAN FROM APP DIR"'
-DRIVER_DIR=''
-contains 'a copy the app user owns is refused' "${OUT}" \
-    "REFUSED: ${CASE}/app/lib/driver.sh is not owned by root, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
-absent 'before anything past the libs runs' "${OUT}" 'LIBS SOURCED'
-equals 'and exits 1' "${RC}" '1'
-
-fixture src-old-command
-mkdir -p "${ROOT}/scripts"; relib "${ROOT}/scripts/lib"; chown -R nobody "${ROOT}"
-DRIVER_DIR="${WORK}/src-old-command/root/scripts/lib"
-run_lib 'say "OLD COMMAND RAN"'
-DRIVER_DIR=''
-contains 'the old command, the tree'"'"'s own deploy.sh run by root, is refused' "${OUT}" \
-    "REFUSED: ${ROOT}/scripts/lib/driver.sh is not owned by root, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
-absent 'and nothing of it runs' "${OUT}" 'OLD COMMAND RAN'
-
-fixture src-lib-app-owned
-relib "${CASE}/mixed/lib"; chown nobody "${CASE}/mixed/lib/summary.sh"
-DRIVER_DIR="${WORK}/src-lib-app-owned/mixed/lib"
-run_lib 'say "RAN WITH APP LIB"'
-DRIVER_DIR=''
-contains 'a root deploy.sh beside a summary.sh the app user owns is refused' "${OUT}" \
-    "REFUSED: ${CASE}/mixed/lib/summary.sh is not owned by root"
-absent 'and nothing past the libs runs' "${OUT}" 'LIBS SOURCED'
-
-fixture src-group-writable
-relib "${CASE}/gw/lib"; chmod 775 "${CASE}/gw"
-DRIVER_DIR="${WORK}/src-group-writable/gw/lib"
-run_lib 'say "RAN FROM GROUP DIR"'
-DRIVER_DIR=''
-contains 'a copy under a group-writable directory is refused' "${OUT}" \
-    "REFUSED: ${CASE}/gw is writable by group or others, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
-absent 'before anything past the libs runs' "${OUT}" 'LIBS SOURCED'
-
-fixture src-symlink
-relib "${CASE}/sl/lib"; rm "${CASE}/sl/lib/driver.sh"; ln -s "${CASE_LIB}/driver.sh" "${CASE}/sl/lib/driver.sh"
-DRIVER_DIR="${WORK}/src-symlink/sl/lib"
-run_lib 'say "RAN THROUGH A LINK"'
-DRIVER_DIR=''
-contains 'a deploy.sh that is a symlink is refused, even to a root file' "${OUT}" \
-    "REFUSED: ${CASE}/sl/lib/driver.sh is a symlink, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
-
 fixture src-inside-root
-mkdir -p "${ROOT}/scripts"; relib "${ROOT}/scripts/lib"
-DRIVER_DIR="${WORK}/src-inside-root/root/scripts/lib"
-run_lib 'say "RAN INSIDE ROOT"'
-DRIVER_DIR=''
+src_case src-inside-root
+ROOT=/srv/deploy-test/es-src-cases/src-inside-root/root
+root_dir /srv/deploy-test/es-src-cases/src-inside-root/root 755 || exit 1
+root_dir /srv/deploy-test/es-src-cases/src-inside-root/root/scripts 755 || exit 1
+root_dir /srv/deploy-test/es-src-cases/src-inside-root/root/scripts/lib 755 || exit 1
+copy_driver /srv/deploy-test/es-src-cases/src-inside-root/root/scripts/lib 755
+lib_env 'say "RAN INSIDE ROOT"'
+same_as_committed /srv/deploy-test/es-src-cases/src-inside-root/root/scripts/lib
+OUT="$(env "${LIB_ENV[@]}" bash -- /srv/deploy-test/es-src-cases/src-inside-root/root/scripts/lib/driver 2>&1)"
+RC=$?
+lib_done
 contains 'a root-owned copy inside ROOT is refused when ROOT is known' "${OUT}" \
     "REFUSED: ${ROOT}/scripts/lib is at or inside ROOT ${ROOT}, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
 absent 'and nothing after deploy_log_open runs' "${OUT}" 'RAN INSIDE ROOT'
 
-# A deploy.sh run by a relative path finds its own directory, never a CDPATH decoy (card 532).
+# A driver run by a relative path finds its own directory, never a CDPATH decoy (card 532).
 # The driver's later cd to ROOT makes deploy_log_open refuse that path anyway, so this asserts the first check.
 fixture src-cdpath
-relib "${CASE}/r700/lib"; chmod 700 "${CASE}/r700" "${CASE}/r700/lib"
-mkdir -p "${CASE}/decoy/lib"
-cd -- "${CASE}/r700" || exit 1
-export CDPATH="${CASE}/decoy"
-DRIVER_DIR=lib
-run_lib 'say "RAN UNDER CDPATH"'
-DRIVER_DIR=''
-unset CDPATH
+src_case src-cdpath
+root_dir /srv/deploy-test/es-src-cases/src-cdpath/r700 700 || exit 1
+root_dir /srv/deploy-test/es-src-cases/src-cdpath/r700/lib 700 || exit 1
+root_dir /srv/deploy-test/es-src-cases/src-cdpath/decoy 755 || exit 1
+root_dir /srv/deploy-test/es-src-cases/src-cdpath/decoy/lib 755 || exit 1
+copy_driver /srv/deploy-test/es-src-cases/src-cdpath/r700/lib 700
+lib_env 'say "RAN UNDER CDPATH"'
+same_as_committed /srv/deploy-test/es-src-cases/src-cdpath/r700/lib
+cd -- /srv/deploy-test/es-src-cases/src-cdpath/r700 || exit 1
+OUT="$(CDPATH=/srv/deploy-test/es-src-cases/src-cdpath/decoy env "${LIB_ENV[@]}" bash -- lib/driver 2>&1)"
+RC=$?
 cd -- "${WORK}" || exit 1
+lib_done
 contains 'a root copy run by a relative path under a CDPATH decoy passes the check at source time' "${OUT}" 'LIBS SOURCED'
-absent 'and no check walks into the decoy' "${OUT}" "${CASE}/decoy"
+absent 'and no check walks into the decoy' "${OUT}" /srv/deploy-test/es-src-cases/src-cdpath/decoy
+
+# The libs a run uses are the root copy's, never the checkout's (decision: deploy-lib-driver-runs-from-a-fixed-root-copy).
+fixture driver-sources-the-copy
+run_lib 'shopt -s extdebug; for f in deploy_src_root_only resolve gated refuse_if_dirty deploy_cleanup; do declare -F "$f"; done >&3'
+equals 'every lib the driver sources is read from /srv/deploy-test/es-driver' \
+    "$(grep -c ' /srv/deploy-test/es-driver/[a-z]*\.sh$' <<<"${OUT}")" 5
 
 # --- 2. resolve ----------------------------------------------------------------
 fixture resolved
@@ -737,11 +658,8 @@ contains 'and the flag is told it was not needed' "${OUT}" \
 # The one lookup on a path that never used to read the ledger: a reader that cannot read a
 # row says so, and under the set -e every caller runs it does not take the deploy with it.
 fixture by-hand-unreadable-row
-mkdir -p "${CASE}/shim"
-printf '#!/bin/sh\nexit 2\n' >"${CASE}/shim/awk"
-chmod 0755 "${CASE}/shim/awk"
 BY_HAND=1
-run_lib "set -e; resolve; PATH=${CASE}/shim:\$PATH; "'gated; printf "GATED_IS %s\n" "$GATED" >&3'
+run_lib 'set -e; resolve; awk() { return 2; }; gated; printf "GATED_IS %s\n" "$GATED" >&3'
 contains 'a row the reader cannot read is unreadable, never green' "${OUT}" \
     "GATE NOT GREEN head ${HEAD_SHA:0:7}: ci unreadable, e2e unreadable"
 contains 'and the line after gated still runs' "${OUT}" \
@@ -804,13 +722,6 @@ TREE_ONE=1111111111111111111111111111111111111111
 TREE_TWO=2222222222222222222222222222222222222222
 tree_fixture() { fixture "$1"; HEAD_TREE="$(git_at rev-parse "${HEAD_SHA}^{tree}")"; }
 tree_gated() { run_lib 'resolve; gated; printf "GATED_IS %s\n" "$GATED" >&3'; }
-# tree_shim <mode>: git, but status prints nothing and then a change (late) or fails (fail), or ^{tree} fails (treefail).
-tree_shim() {
-    mkdir -p "${CASE}/shim"
-    printf '#!/bin/sh\ncase " $* " in *"^{tree}"*) [ "%s" = treefail ] && exit 128 ;; *" status "*)\n  n=$(cat "%s" 2>/dev/null || echo 0); echo $((n + 1)) >"%s"\n  [ "%s" = fail ] && exit 128\n  [ "%s" = late ] && [ "$n" -ge 1 ] && echo " M app/base.txt"; exit 0 ;;\nesac\nexec /usr/bin/git "$@"\n' \
-        "$1" "${CASE}/status-calls" "${CASE}/status-calls" "$1" "$1" >"${CASE}/shim/git"
-    chmod 0755 "${CASE}/shim/git"
-}
 
 tree_fixture tree-match
 tree_rows "${MERGE_SHA}" ci 0 "${HEAD_TREE}" "${MERGE_SHA}" e2e 0 "${HEAD_TREE}"
@@ -894,9 +805,8 @@ contains 'a red row on the exact sha is not overruled by a newer green on an ide
 # A tree the deploy cannot read is -, and - never matches, even rows written as -; set -e survives it.
 tree_fixture tree-unreadable
 tree_rows "${MERGE_SHA}" ci 0 - "${MERGE_SHA}" e2e 0 -
-tree_shim treefail
 BY_HAND=1
-run_lib "set -e; GIT='${CASE}/shim/git -C ${ROOT}'; GATE_SHA=${HEAD_SHA}; GATE_WHAT=head; "'gated; printf "GATED_IS %s\n" "$GATED" >&3'
+run_lib "set -e; GIT='${SCRIPT_DIR}/test-bin/tree-treefail/git -C ${ROOT}'; GATE_SHA=${HEAD_SHA}; GATE_WHAT=head; "'gated; printf "GATED_IS %s\n" "$GATED" >&3'
 contains 'a deploy tree git cannot read accepts nothing by tree, and a set -e caller carries on' "${OUT}" \
     "GATED_IS by hand over [NOT GREEN head ${HEAD_SHA:0:7}: ci absent, e2e absent, e2e github: off (no config)]"
 
@@ -1327,16 +1237,13 @@ scope_fixture() {
     ROOT="${CASE}/root"
     LEDGER="${CASE}/ledger"
     LOGS="${CASE}/logs"
-    rm -rf "${BIN:?}"
-    mkdir -p "${BIN}" "${LOGS}"
+    mkdir -p "${LOGS}"
     : >"${LEDGER}"
     scope_template
     cp -a "${WORK}/.template-scope" "${ROOT}"
     git_at checkout -q --detach "refs/scope/$2"
     LIVE_SHORT="$(git_at rev-parse --short HEAD)"
     SCOPE_SHA="$(git_at rev-parse "refs/scope/$3")"
-    write_fakes
-    write_driver
 }
 scope_rows() { : >"${LEDGER}"; for k in "$@"; do printf '%s %s 2026-10-04T10:00:00Z 0 -\n' "${SCOPE_SHA}" "${k}" >>"${LEDGER}"; done; }
 scope_gated() { run_lib "GATE_SHA=${SCOPE_SHA}; GATE_WHAT=head; "'gated; printf "GATED_IS %s\n" "$GATED" >&3'; }
@@ -1606,16 +1513,14 @@ equals 'and gate_ledger_tree did not run it either' "$(ran_or_not "${CASE}/fsmon
 
 fixture ledger-writer-late-dirty
 WRITTEN="${CASE}/written"
-tree_shim late
-run_lib "GATE_LEDGER_GIT='${CASE}/shim/git -C ${ROOT}'; gate_ledger_arm; GATE_SUITE_PASSED=1 GATE_LEDGER=${WRITTEN} gate_ledger_record ci 0 - >&3 2>&3"
+run_lib "GATE_LEDGER_GIT='${SCRIPT_DIR}/test-bin/tree-late/git -C ${ROOT}'; gate_ledger_arm; GATE_SUITE_PASSED=1 GATE_LEDGER=${WRITTEN} gate_ledger_record ci 0 - >&3 2>&3"
 matches 'a tree dirty by the time its tree is read is written as -' "$(tail -1 "${WRITTEN}")" \
     "^${LIVE_SHA} ci [0-9-]+T[0-9:]+Z 0 - -$"
 equals 'and both status reads ran' "$(cat "${CASE}/status-calls")" 2
 
 fixture ledger-writer-status-fails
 WRITTEN="${CASE}/written"
-tree_shim fail
-run_lib "GATE_LEDGER_GIT='${CASE}/shim/git -C ${ROOT}'; gate_ledger_arm; GATE_SUITE_PASSED=1 GATE_LEDGER=${WRITTEN} gate_ledger_record ci 0 - >&3 2>&3"
+run_lib "GATE_LEDGER_GIT='${SCRIPT_DIR}/test-bin/tree-fail/git -C ${ROOT}'; gate_ledger_arm; GATE_SUITE_PASSED=1 GATE_LEDGER=${WRITTEN} gate_ledger_record ci 0 - >&3 2>&3"
 matches 'a status that could not run writes -, never a tree' "$(tail -1 "${WRITTEN}")" \
     "^${LIVE_SHA} ci [0-9-]+T[0-9:]+Z 0 - -$"
 
@@ -1669,8 +1574,7 @@ matches 'and it is written as a failure' "$(tail -1 "${WRITTEN}")" \
 
 fixture ledger-writer-tree-unreadable
 WRITTEN="${CASE}/written"
-tree_shim treefail
-run_lib "set -e; GATE_LEDGER_GIT='${CASE}/shim/git -C ${ROOT}'; gate_ledger_arm; GATE_SUITE_PASSED=1 GATE_LEDGER=${WRITTEN} gate_ledger_record ci 0 - >&3 2>&3; printf 'TEARDOWN RAN\n' >&3"
+run_lib "set -e; GATE_LEDGER_GIT='${SCRIPT_DIR}/test-bin/tree-treefail/git -C ${ROOT}'; gate_ledger_arm; GATE_SUITE_PASSED=1 GATE_LEDGER=${WRITTEN} gate_ledger_record ci 0 - >&3 2>&3; printf 'TEARDOWN RAN\n' >&3"
 matches 'a tree git cannot read is written as -' "$(tail -1 "${WRITTEN}" 2>/dev/null)" \
     "^${LIVE_SHA} ci [0-9-]+T[0-9:]+Z 0 - -$"
 contains 'and a set -e caller still reaches its teardown' "${OUT}" 'TEARDOWN RAN'
@@ -1791,11 +1695,8 @@ for flag in skip-worktree:S assume-unchanged:h; do
 done
 
 fixture preflight-ls-files-fails
-mkdir -p "${CASE}/shim"
-printf '#!/bin/sh\ncase " $* " in *" ls-files "*) exit 3 ;; esac\nexec git "$@"\n' >"${CASE}/shim/git"
-chmod 0755 "${CASE}/shim/git"
 for fn in refuse_if_dirty deploy_refuse_if_tracked_dirty; do
-    run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; ${fn}; printf 'PAST THE CHECK\n' >&3"
+    run_lib "GIT='${SCRIPT_DIR}/test-bin/ls-files-exit3/git -C ${ROOT}'; ${fn}; printf 'PAST THE CHECK\n' >&3"
     contains "${fn} refuses a git ls-files that fails, never reading it as no flag set" "${OUT}" \
         "REFUSED: git ls-files exited 3 in ${ROOT}, so no tracked file is known to be read by git status; a deploy never runs over it."
     absent "and nothing after it runs (${fn}, ls-files failed)" "${OUT}" 'PAST THE CHECK'
@@ -1959,10 +1860,7 @@ contains 'a HEAD on another branch is refused' "${OUT}" "REFUSED: ${ROOT}/.git/H
 unrecorded 'another branch'
 
 fixture record-head-hangs
-mkdir -p "${CASE}/shim"
-printf '#!/bin/bash\ncase " $* " in *" symbolic-ref "*) exec sleep 600 ;; esac\nexec %q "$@"\n' "${BIN}/git-as" >"${CASE}/shim/git-as"
-chmod 0755 "${CASE}/shim/git-as"
-LIB_TO=(timeout 60); run_lib "${LAND}DEPLOY_GIT_AS='${CASE}/shim/git-as'; DEPLOY_GIT_TIMEOUT=2; GATED=ledger; finish \"\$MERGE_SHA\""; LIB_TO=()
+LIB_TO=(timeout 60); run_lib "${LAND}DEPLOY_GIT_AS='${SCRIPT_DIR}/test-bin/record-head-hangs/git-as'; DEPLOY_GIT_TIMEOUT=2; GATED=ledger; finish \"\$MERGE_SHA\""; LIB_TO=()
 contains 'a HEAD read that never answers is refused as a timeout, not as no main sha' "${OUT}" \
     "REFUSED: git did not answer in 2s reading ${ROOT}/.git/HEAD: root's record ${CASE}/records/root.record is not written."
 unrecorded 'HEAD read timed out'
@@ -2144,27 +2042,6 @@ absent 'replace: and never the decoy' "$(cat "${CASE}/seam-commit" 2>&1)" "tree 
 config_shim() {
     mkdir -p "${CASE}/shim"
     printf '%s\n' "$@" >"${CASE}/shim/config-at"
-    cat >"${CASE}/shim/git" <<'SH'
-#!/bin/sh
-d=$(dirname -- "$0")
-printf ' %s \n' "$*" >>"$d/argv"
-case " $* " in
-    *' config --name-only --get-regexp '*|*' config --show-origin --get '*)
-        n=$(( $(cat "$d/config-reads" 2>/dev/null || echo 0) + 1 ))
-        printf '%s\n' "$n" >"$d/config-reads"
-        answer=$(sed -n "s/^$n://p" "$d/config-at")
-        [ -n "$answer" ] || exec git "$@"
-        [ "$answer" != fail ] || { echo 'fatal: the fixture config read failed' >&2; exit 128; }
-        [ "$answer" != unset ] || exit 1
-        case " $* " in
-            *' --show-origin '*) printf 'file:fixture\t%s\n' "$answer" ;;
-            *) printf '%s\n' "$answer" ;;
-        esac
-        exit 0 ;;
-esac
-exec git "$@"
-SH
-    chmod 0755 "${CASE}/shim/git"
 }
 config_fixture() { # <case>: a live tree whose .git/hooks holds one sample, as git init leaves it
     fixture "$1"
@@ -2172,7 +2049,7 @@ config_fixture() { # <case>: a live tree whose .git/hooks holds one sample, as g
     mkdir -p "${ROOT}/.git/hooks"
     printf '#!/bin/sh\n' >"${ROOT}/.git/hooks/pre-commit.sample"
 }
-config_run() { run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_FLEET_HOOKS='${CASE}/fleet-hooks'; deploy_refuse_live_git_config; printf 'PAST THE CONFIG CHECK\n' >&3"; }
+config_run() { run_lib "GIT='${SCRIPT_DIR}/test-bin/config/git -C ${ROOT}'; DEPLOY_FLEET_HOOKS='${CASE}/fleet-hooks'; deploy_refuse_live_git_config; printf 'PAST THE CONFIG CHECK\n' >&3"; }
 config_refused() { # name, expected line
     equals "$1: exits 1" "RC=${RC}" 'RC=1'
     contains "$1 is refused" "${OUT}" "$2"
@@ -2249,15 +2126,12 @@ config_run
 config_refused 'hooks: a .git/hooks that is a symlink' "REFUSED: ${ROOT}/.git/hooks is a symlink"
 
 fixture git-bounded-hang
-mkdir -p "${CASE}/shim"
-printf '#!/bin/sh\nsetsid sleep 20 &\nexec sleep 600\n' >"${CASE}/shim/git"
-chmod 0755 "${CASE}/shim/git"
 started=${SECONDS}
-LIB_TO=(timeout 60); run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"; LIB_TO=()
+LIB_TO=(timeout 60); run_lib "GIT='${SCRIPT_DIR}/test-bin/hang/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"; LIB_TO=()
 took=$((SECONDS - started))
 equals 'bounded: a git that never answers is refused' "RC=${RC}" 'RC=1'
 contains 'bounded: and the refusal says git did not answer' "${OUT}" \
-    "REFUSED: git did not answer in 2s: ${CASE}/shim/git -C ${ROOT} ${SEAM_WORDS} status --porcelain"
+    "REFUSED: git did not answer in 2s: ${SCRIPT_DIR}/test-bin/hang/git -C ${ROOT} ${SEAM_WORDS} status --porcelain"
 absent 'bounded: and nothing after it runs' "${OUT}" 'PAST THE DIRTY CHECK'
 if [ "${took}" -lt 15 ]; then pass "bounded: and it took ${took}s, not the git's setsid grandchild's 20"; else fail "bounded: a hanging git held the deploy ${took}s"; fi
 
@@ -2276,39 +2150,36 @@ absent 'bounded: and nothing after it runs (timeout 0)' "${OUT}" 'PAST THE DIRTY
 
 # A git that ignores TERM outlives timeout's TERM; the KILL five seconds later exits 137, not 124.
 fixture git-bounded-kill
-mkdir -p "${CASE}/shim"
-printf '#!/bin/sh\ntrap "" TERM\nsleep 600 &\nwait\n' >"${CASE}/shim/git"
-chmod 0755 "${CASE}/shim/git"
 started=${SECONDS}
-LIB_TO=(timeout 60); run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=1; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"; LIB_TO=()
+LIB_TO=(timeout 60); run_lib "GIT='${SCRIPT_DIR}/test-bin/ignore-term/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=1; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"; LIB_TO=()
 took=$((SECONDS - started))
 contains 'bounded: a git that ignores TERM is killed and refused as not answering' "${OUT}" \
-    "REFUSED: git did not answer in 1s: ${CASE}/shim/git -C ${ROOT} ${SEAM_WORDS} status --porcelain"
+    "REFUSED: git did not answer in 1s: ${SCRIPT_DIR}/test-bin/ignore-term/git -C ${ROOT} ${SEAM_WORDS} status --porcelain"
 absent 'bounded: and nothing after it runs (KILL)' "${OUT}" 'PAST THE DIRTY CHECK'
 if [ "${took}" -ge 5 ] && [ "${took}" -lt 20 ]; then pass "bounded: and it took ${took}s, so the KILL ended it"; else fail "bounded: the TERM-ignoring git took ${took}s, not the 1s timeout plus the 5s KILL"; fi
 
 # A read-back that fails is refused, never read as empty output (a dirty tree read as clean).
 # Root reads a mode-000 file, so the case drops root's DAC override for its one shell.
 fixture git-bounded-readback
-mkdir -p "${CASE}/shim"
-printf '#!/bin/sh\necho " M app/feature.txt"\nchmod 000 /proc/self/fd/1\n' >"${CASE}/shim/git-out"
-printf '#!/bin/sh\necho "warning: noise" >&2\nchmod 000 /proc/self/fd/2\n' >"${CASE}/shim/git-err"
-chmod 0755 "${CASE}/shim/git-out" "${CASE}/shim/git-err"
 readback_drop=()
 [ "$(id -u)" != 0 ] || readback_drop=(setpriv '--bounding-set=-dac_override,-dac_read_search' --)
+same_as_committed /srv/deploy-test/es-driver
 for which in out err; do
-    OUT=$(ROOT="${ROOT}" GIT="${CASE}/shim/git-${which}" "${readback_drop[@]}" \
-        bash -c '. "$1"; . "$2"; exec 3>&1; refuse_if_dirty; echo "PAST THE DIRTY CHECK"' _ "${CASE_LIB}/summary.sh" "${CASE_LIB}/preflight.sh" 2>&1)
+    case "${which}" in
+        out) OUT=$(ROOT="${ROOT}" GIT="${SCRIPT_DIR}/test-bin/readback/git-out" "${readback_drop[@]}" \
+            bash -c '. /srv/deploy-test/es-driver/summary.sh; . /srv/deploy-test/es-driver/preflight.sh; exec 3>&1; refuse_if_dirty; echo "PAST THE DIRTY CHECK"' 2>&1) ;;
+        err) OUT=$(ROOT="${ROOT}" GIT="${SCRIPT_DIR}/test-bin/readback/git-err" "${readback_drop[@]}" \
+            bash -c '. /srv/deploy-test/es-driver/summary.sh; . /srv/deploy-test/es-driver/preflight.sh; exec 3>&1; refuse_if_dirty; echo "PAST THE DIRTY CHECK"' 2>&1) ;;
+    esac
     contains "bounded: a std${which} that cannot be read back is refused" "${OUT}" \
-        "REFUSED: git output could not be read back: ${CASE}/shim/git-${which} ${SEAM_WORDS} status --porcelain"
+        "REFUSED: git output could not be read back: ${SCRIPT_DIR}/test-bin/readback/git-${which} ${SEAM_WORDS} status --porcelain"
     absent "bounded: and the tree is not read as clean (std${which})" "${OUT}" 'PAST THE DIRTY CHECK'
 done
 
 # Every deploy-time read in ledger.sh: a git that hangs on that one read stops the deploy.
-hang_shim() { # the argv piece the shim hangs on; every other call is real git
+hang_shim() { # the argv piece test-bin/hang-on/git hangs on; every other call is real git
     mkdir -p "${CASE}/shim"
-    printf '#!/bin/bash\ncase " $* " in *%q*) exec sleep 600 ;; esac\nexec %q "$@"\n' "$1" "$(command -v git)" >"${CASE}/shim/git"
-    chmod 0755 "${CASE}/shim/git"
+    GIT_HANG_ON=$1
 }
 ledger_refused() { # label, the argv piece git hung on
     local refusal
@@ -2321,30 +2192,29 @@ for read in 'test_scope_of:rev-parse HEAD' 'test_scope_of:diff --no-ext-diff' 't
     scope_fixture "git-bounded-ledger-${read%%:*}-${#read}" live ui
     scope_rows ci e2e
     hang_shim "${read#*:}"
-    LIB_TO=(timeout 30); run_lib "GATE_SHA=${SCOPE_SHA}; GATE_WHAT=head; GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; gated; printf 'PAST THE LEDGER READ\n' >&3"; LIB_TO=()
+    LIB_TO=(timeout 30); run_lib "GATE_SHA=${SCOPE_SHA}; GATE_WHAT=head; GIT='${SCRIPT_DIR}/test-bin/hang-on/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; gated; printf 'PAST THE LEDGER READ\n' >&3"; LIB_TO=()
     ledger_refused "${read%%:*}" "${read#*:}"
 done
 for read in ':.github/workflows/ci.yml' 'cat-file blob'; do
     fixture "git-bounded-ledger-github-e2e-${#read}"
     ghe_fixture "${HEAD_SHA}"
     hang_shim "${read}"
-    LIB_TO=(timeout 30); run_lib "resolve; GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; gated; printf 'PAST THE LEDGER READ\n' >&3"; LIB_TO=()
+    LIB_TO=(timeout 30); run_lib "resolve; GIT='${SCRIPT_DIR}/test-bin/hang-on/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; gated; printf 'PAST THE LEDGER READ\n' >&3"; LIB_TO=()
     ledger_refused github_e2e "${read}"
 done
 fixture git-bounded-ledger-same-tree
 hang_shim '^{tree}'
-LIB_TO=(timeout 30); run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; github_e2e_same_tree ${HEAD_SHA} ${MERGE_SHA}; printf 'PAST THE LEDGER READ\n' >&3"; LIB_TO=()
+LIB_TO=(timeout 30); run_lib "GIT='${SCRIPT_DIR}/test-bin/hang-on/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2; github_e2e_same_tree ${HEAD_SHA} ${MERGE_SHA}; printf 'PAST THE LEDGER READ\n' >&3"; LIB_TO=()
 ledger_refused github_e2e_same_tree '^{tree}'
 
 # A TERM while git hangs leaves neither named temp file, with and without the caller's own TERM trap.
 fixture git-bounded-term
-printf '#!/bin/bash\nreadlink /proc/$$/fd/1 /proc/$$/fd/2 >"$1"\nexec sleep 600\n' >"${CASE}/names-git"
-chmod 0755 "${CASE}/names-git"
+same_as_committed /srv/deploy-test/es-driver
 for caller in default own; do
     names="${CASE}/names-${caller}" marker="${CASE}/marker-${caller}"
     if [ "${caller}" = own ]; then term_trap="trap 'echo CALLER_TERM >>${marker}; exit 7' TERM"; else term_trap=:; fi
-    bash -c '. "$1"; trap "echo CALLER_EXIT >>$3" EXIT; '"${term_trap}"'; DEPLOY_GIT_TIMEOUT=3; deploy_git_bounded "$2" "$4"' \
-        _ "${CASE_LIB}/summary.sh" "${CASE}/names-git" "${marker}" "${names}" 2>/dev/null &
+    bash -c '. /srv/deploy-test/es-driver/summary.sh; trap "echo CALLER_EXIT >>$1" EXIT; '"${term_trap}"'; DEPLOY_GIT_TIMEOUT=3; deploy_git_bounded '"${SCRIPT_DIR}"'/test-bin/bounded-term/names-git "$2"' \
+        _ "${marker}" "${names}" 2>/dev/null &
     pid=$!
     for _ in $(seq 50); do [ -s "${names}" ] && break; sleep 0.2; done
     kill -TERM "${pid}"
@@ -2359,7 +2229,7 @@ for caller in default own; do
     fi
 done
 equals 'bounded: the caller'\''s traps come back after the call, an ignored one still ignored' \
-    "$(bash -c '. "$1"; trap "echo CALLER_EXIT" EXIT; trap "" TERM; deploy_git_bounded true; trap -p EXIT INT TERM' _ "${CASE_LIB}/summary.sh")" \
+    "$(bash -c '. /srv/deploy-test/es-driver/summary.sh; trap "echo CALLER_EXIT" EXIT; trap "" TERM; deploy_git_bounded true; trap -p EXIT INT TERM')" \
     "trap -- 'echo CALLER_EXIT' EXIT"$'\n'"trap -- '' SIGTERM"$'\n'"CALLER_EXIT"
 
 fixture record-other-owner
@@ -2612,14 +2482,14 @@ equals 'and the directory behind the link is still on disk' "$(on_disk "${WT}-mo
 contains 'and git still lists it, so no half-removal deleted its record' "$(git_at worktree list --porcelain)" \
     "worktree ${WT}"$'\n'
 
-# CLEANUP_FIND is the pin: a `find` earlier on PATH that answers nothing must not be
-# what decides a tree carries no root-owned file.
+# CLEANUP_FIND and CLEANUP_REALPATH are the pins: no find or realpath earlier on PATH decides a cleanup.
+# No fake is put on PATH (decision: deploy-lib-driver-runs-from-a-fixed-root-copy), so the pin is read.
+equals 'cleanup.sh runs find and realpath only through its fixed absolute seams' \
+    "$(grep -cxE 'CLEANUP_FIND=/usr/bin/find|CLEANUP_REALPATH=/usr/bin/realpath' "${LIB_DIR}/cleanup.sh"):$(grep -cE '(^|[;&|]|\$\()[[:space:]]*(find|realpath)[[:space:]]' "${LIB_DIR}/cleanup.sh")" '2:0'
 cleanup_fixture cleanup-find-pinned
 ROOT_UID_SEAM="$(stat -c %u "${WT}/app/base.txt")"
-printf '#!/bin/sh\nexit 0\n' >"${BIN}/find"
-chmod 0755 "${BIN}/find"
 run_lib "${CLEAN_CALL}"
-contains 'a find on PATH that answers nothing does not decide the root-owned check' "${OUT}" \
+contains 'the pinned find keeps a worktree that holds a root-owned file' "${OUT}" \
     'worktrees removed 0 kept 1 (rootfiles)'
 equals 'and the pin left that worktree on disk' "$(on_disk "${WT}")" 'there'
 
@@ -2789,13 +2659,9 @@ contains 'a container whose bind source reaches the worktree through a link keep
     'worktrees removed 0 kept 1 (mounts)'
 equals 'and its tracked file is still there' "$(cat "${WT}/app/base.txt" 2>/dev/null)" 'base'
 
-# CLEANUP_REALPATH is the pin: a realpath earlier on PATH must not decide where a worktree really is.
 cleanup_fixture cleanup-realpath-pinned
-printf '#!/bin/sh\nprintf "/nowhere\\n"\n' >"${BIN}/realpath"
-chmod 0755 "${BIN}/realpath"
 run_lib "${CLEAN_CALL}"
-rm -f "${BIN}/realpath"
-contains 'a realpath on PATH does not decide the real path: a plain unused worktree is removed' "${OUT}" \
+contains 'through the pinned realpath a plain unused worktree is removed' "${OUT}" \
     'worktrees removed 1 kept 0 (none)'
 
 # The worktree vanishes after the status check: no real path, so nothing is ruled out.
@@ -2851,10 +2717,7 @@ contains 'the worktree at the deployed path is never a candidate' "${OUT}" \
 equals 'and it is still on disk' "$(on_disk "${WT}")" 'there'
 
 cleanup_fixture cleanup-worktree-list-unreadable
-mkdir -p "${CASE}/shim"
-printf '#!/bin/sh\ncase " $* " in *" worktree "*) exit 3 ;; esac\nexec git "$@"\n' >"${CASE}/shim/git"
-chmod 0755 "${CASE}/shim/git"
-run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; GIT=\"${CASE}/shim/git -C ${ROOT}\"; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}finish \"\$MERGE_SHA\""
+run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; GIT=\"${SCRIPT_DIR}/test-bin/worktree-exit3/git -C ${ROOT}\"; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}finish \"\$MERGE_SHA\""
 contains 'a worktree list that fails says so rather than reading as no worktrees' "${OUT}" \
     'CLEANUP #73 worktrees not listed (worktree list exited 3)'
 equals 'and the worktree is still on disk' "$(on_disk "${WT}")" 'there'
@@ -2862,19 +2725,13 @@ equals 'and the worktree is still on disk' "$(on_disk "${WT}")" 'there'
 # A worktree git lists without a HEAD line: the head is unknown, and an unknown head is
 # kept on doubt rather than put through the two ancestry questions with an empty sha.
 cleanup_fixture cleanup-head-unlisted
-mkdir -p "${CASE}/shim"
-printf '#!/bin/sh\ncase " $* " in *" worktree list "*) git "$@" | grep -v "^HEAD " ; exit 0 ;; esac\nexec git "$@"\n' >"${CASE}/shim/git"
-chmod 0755 "${CASE}/shim/git"
-run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; GIT=\"${CASE}/shim/git -C ${ROOT}\"; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}finish \"\$MERGE_SHA\""
+run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; GIT=\"${SCRIPT_DIR}/test-bin/worktree-no-head/git -C ${ROOT}\"; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}finish \"\$MERGE_SHA\""
 contains 'a worktree listed with no HEAD line is kept on doubt, not judged' "${OUT}" \
     'CLEANUP #73 worktrees removed 0 kept 1 (headInMain)'
 equals 'and that worktree is still on disk' "$(on_disk "${WT}")" 'there'
 
 cleanup_fixture cleanup-status-hangs
-mkdir -p "${CASE}/shim"
-printf '#!/bin/sh\ncase " $* " in *" status "*) setsid sleep 20 & exec sleep 600 ;; esac\nexec git "$@"\n' >"${CASE}/shim/git"
-chmod 0755 "${CASE}/shim/git"
-WT_GIT_SEAM="${CASE}/shim/git"
+WT_GIT_SEAM="${SCRIPT_DIR}/test-bin/status-hangs/git"
 started=${SECONDS}
 LIB_TO=(timeout 60); run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; DEPLOY_GIT_TIMEOUT=2; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}finish \"\$MERGE_SHA\""; LIB_TO=()
 took=$((SECONDS - started))
@@ -2886,11 +2743,8 @@ if [ "${took}" -lt 15 ]; then pass "cleanup: and it took ${took}s, not the git's
 
 # A timeout in the clean-up says so, and the clean-up makes no further git call on that question.
 cleanup_hang_run() { # the argv piece root's git hangs on; every call is logged to shim/argv
-    mkdir -p "${CASE}/shim"
-    printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>%q\ncase " $* " in *%q*) exec sleep 600 ;; esac\nexec git "$@"\n' \
-        "${CASE}/shim/argv" "$1" >"${CASE}/shim/git"
-    chmod 0755 "${CASE}/shim/git"
-    run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; DEPLOY_GIT_TIMEOUT=2; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}GIT='${CASE}/shim/git -C ${ROOT}'; finish \"\$MERGE_SHA\""
+    hang_shim "$1"
+    run_lib "REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; DEPLOY_GIT_TIMEOUT=2; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; ${LAND}GIT='${SCRIPT_DIR}/test-bin/hang-on/git -C ${ROOT}'; finish \"\$MERGE_SHA\""
 }
 cleanup_fixture cleanup-merge-base-hangs
 LIB_TO=(timeout 60)
@@ -3165,30 +3019,21 @@ equals 'and worktree remove never fired the hook' "$(ran_or_not "${CASE}/hook-ra
 
 # A filter in the system config only root could have written is root's own and keeps nothing.
 cleanup_fixture cleanup-filter-system
-mkdir -p "${CASE}/shim"
-printf '#!/bin/sh\ncase " $* " in *" --show-scope "*) printf "system\\tfilter.lfs.clean git-lfs clean -- %%%%f\\n"; exit 0 ;; esac\nexec git "$@"\n' >"${CASE}/shim/git"
-chmod 0755 "${CASE}/shim/git"
-WT_GIT_SEAM="${CASE}/shim/git"
+WT_GIT_SEAM="${SCRIPT_DIR}/test-bin/filter-system/git"
 run_lib "${CLEAN_CALL}"
 contains 'a filter named only in the system config does not keep the tree' "${OUT}" 'worktrees removed 1 kept 0 (none)'
 
 # The shims exit 3 and print nothing: an error on stdout would be read as a found file,
 # which is the wrong reason reached by luck rather than the could-not-tell branch.
 cleanup_fixture cleanup-envfiles-unreadable
-mkdir -p "${CASE}/shim"
-printf '#!/bin/sh\ncase " $* " in *" ls-files "*) exit 3 ;; esac\nexec git "$@"\n' >"${CASE}/shim/git"
-chmod 0755 "${CASE}/shim/git"
-WT_GIT_SEAM="${CASE}/shim/git"
+WT_GIT_SEAM="${SCRIPT_DIR}/test-bin/ls-files-exit3/git"
 run_lib "${CLEAN_CALL}"
 contains 'a tree whose ignored .env files cannot be listed is kept on doubt' "${OUT}" \
     'worktrees removed 0 kept 1 (envfiles)'
 equals 'and it is still on disk' "$(on_disk "${WT}")" 'there'
 
 cleanup_fixture cleanup-status-unreadable
-mkdir -p "${CASE}/shim"
-printf '#!/bin/sh\ncase " $* " in *" status "*) exit 3 ;; esac\nexec git "$@"\n' >"${CASE}/shim/git"
-chmod 0755 "${CASE}/shim/git"
-WT_GIT_SEAM="${CASE}/shim/git"
+WT_GIT_SEAM="${SCRIPT_DIR}/test-bin/status-exit3/git"
 run_lib "${CLEAN_CALL}"
 contains 'a status that could not be read is its own reason, not dirty' "${OUT}" \
     'worktrees removed 0 kept 1 (status)'

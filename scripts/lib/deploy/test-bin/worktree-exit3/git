@@ -1,0 +1,4 @@
+#!/bin/sh
+# git, but every worktree command exits 3.
+case " $* " in *" worktree "*) exit 3 ;; esac
+exec git "$@"

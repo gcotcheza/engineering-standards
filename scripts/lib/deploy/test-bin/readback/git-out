@@ -1,0 +1,4 @@
+#!/bin/sh
+# A dirty status whose stdout cannot be read back.
+echo " M app/feature.txt"
+chmod 000 /proc/self/fd/1
