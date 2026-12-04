@@ -121,10 +121,12 @@ OUT="$(root_dir "${WORK}/rd-mode" 700 2>&1)"
 equals 'root_dir refuses a directory with another mode' "$?:${OUT}" "1:REFUSED: ${WORK}/rd-mode is not a real directory owned by root with mode 700"
 OUT="$(root_dir "${WORK}/rd-link" 755 2>&1)"
 equals 'root_dir refuses a link to a directory' "$?:${OUT}" "1:REFUSED: ${WORK}/rd-link is not a real directory owned by root with mode 755"
+root_dir /srv/deploy-test/es-driver 700 || exit 1
 printf '\n' >>/srv/deploy-test/es-driver/driver
 OUT="$( (same_as_committed /srv/deploy-test/es-driver) 2>&1)"
 equals 'a root copy of the driver that differs by one byte is refused' "$?:${OUT}" '1:REFUSED: /srv/deploy-test/es-driver/driver differs from test-bin/lib/driver'
 copy_driver /srv/deploy-test/es-driver 700
+root_dir /srv/deploy-test/es-driver 700 || exit 1
 printf '\n' >>/srv/deploy-test/es-driver/ledger.sh
 OUT="$( (same_as_committed /srv/deploy-test/es-driver) 2>&1)"
 equals 'a root copy of a lib that differs by one byte is refused' "$?:${OUT}" "1:REFUSED: /srv/deploy-test/es-driver/ledger.sh differs from ${LIB_DIR}/ledger.sh"

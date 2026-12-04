@@ -20,8 +20,8 @@
 #   9) shellcheck, style severity, in the pinned image — a missing image is a
 #      loud failure here, never a silent skip (C9)
 #  10) scripts/gate-image-tags-test.sh, the T9 image-tag check's own test
-#  11) the vendored deploy library's own test.sh (scripts/lib/deploy/test.sh), twice: from
-#      this tree, then from a copy owned by nobody with this tree's lib hidden; 11b) its
+#  11) the vendored deploy library's own test.sh (scripts/lib/deploy/test.sh), three times: from
+#      this tree, from a copy owned by nobody, then from that copy with this tree's lib hidden; 11b) its
 #      src-test.sh, the self-location refusals run as nobody (step 11 runs both)
 #  12) scripts/decisions-check-test.sh and decisions-rollup-test.sh, W7's fixtures
 #  13) scripts/gate-run-test.sh, gate-run.sh's planted attacks, against a throwaway repo and a fake docker
