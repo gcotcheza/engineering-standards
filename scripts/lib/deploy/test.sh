@@ -349,6 +349,19 @@ equals 'the head sha makes a tree' "$?:${OUT}" '0:'
 equals 'and it holds exactly the commit'"'"'s files, each owned by root' \
     "$(find "${WORK}/rt-head/tree" -type f -printf '%P %u\n' | sort)" "$(git_at ls-tree -r --name-only HEAD | sed 's/$/ root/' | sort)"
 equals 'and nothing in it is group- or other-writable' "$(find "${WORK}/rt-head/tree" -perm /022 | wc -l)" 0
+RT_HEAD="$(git_at rev-parse HEAD)"
+OUT="$( (root_tree_at "${ROOT}" "${RT_HEAD%?}g" "${WORK}/rt-nonhex") 2>&1)"
+equals 'a 40-character sha with a non-hex character is refused' "$?:${OUT}" "1:REFUSED: ${RT_HEAD%?}g is not a full 40-hex sha"
+equals 'and nothing is made for it' "$(ls -A -- "${WORK}/rt-nonhex" 2>/dev/null)" ''
+OUT="$( (root_tree_at "${ROOT}" "${RT_HEAD%?}" "${WORK}/rt-short") 2>&1)"
+equals 'a 39-hex sha is refused' "$?:${OUT}" "1:REFUSED: ${RT_HEAD%?} is not a full 40-hex sha"
+equals 'and nothing is made for the short one' "$(ls -A -- "${WORK}/rt-short" 2>/dev/null)" ''
+# check.sh's gate_root_tree, read out of check.sh beside this tree, refuses a HEAD that is not the armed commit.
+sed -n '/^gate_root_tree() {$/,/^}$/p' "${SCRIPT_DIR}/../../check.sh" >"${WORK}/gate-root-tree.sh" || exit 1
+OUT="$( (unset GATE_ROOT_TREE REPO_ROOT; GIT=git_at GATE_ARMED_SHA=0000000000000000000000000000000000000000
+    . "${WORK}/gate-root-tree.sh" && gate_root_tree; printf 'RC=%s TREE=%s\n' "$?" "${GATE_ROOT_TREE:-}") 2>&1)"
+equals 'gate_root_tree refuses a HEAD that is not the armed commit, and makes no tree' "${OUT}" \
+    "REFUSED: HEAD is ${RT_HEAD}, not the commit this gate armed on (0000000000000000000000000000000000000000)"$'\nRC=1 TREE='
 
 fixture hook-canary
 CANARY_BEFORE="$(clean_lines)"
