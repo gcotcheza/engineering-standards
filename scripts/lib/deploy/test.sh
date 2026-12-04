@@ -55,6 +55,9 @@ WORK_PARENT="${DEPLOY_LIB_TEST_TMP:-/srv/worker-scratch}"
 case "${WORK_PARENT}" in /*) ;; *) printf 'DEPLOY_LIB_TEST_TMP must be an absolute path: %s\n' "${WORK_PARENT}" >&2; exit 1 ;; esac
 WORK="$(mktemp -d -p "${WORK_PARENT}" deploy-lib-test.XXXXXXXX)" || { printf 'cannot make a work directory under %s\n' "${WORK_PARENT}" >&2; exit 1; }
 trap 'rm -rf "${WORK:?}"' EXIT
+# as_nobody's 60 s bound runs beside the suite and is read at its end.
+{ as_nobody /usr/bin/sleep 75; printf '%s\n' "$?" >"${WORK}/bound-rc"; } </dev/null >/dev/null 2>&1 &
+BOUND_PID=$!
 # The lane label the scratch lint accepts for a lane with no PR (card 537); FLEET_SCRATCH_OWNER is its seam.
 SCRATCH_LABEL="$(printf 'kind=lane\ncard=537\nowner=%s' "${FLEET_SCRATCH_OWNER:-pv}")"
 printf '%s\n' "${SCRATCH_LABEL}" >"${WORK}/.fleet-scratch" || { printf 'cannot label the work directory %s\n' "${WORK}" >&2; exit 1; }
@@ -2320,15 +2323,15 @@ cp "${CASE}/root-only" "${BUILD_ROOT_FILE}/assets/root.js"
 mkdir -m 700 "${BUILD_PRIVATE}/private"
 printf 'x\n' >"${BUILD_PRIVATE}/private/x.js"
 chmod 711 "${WORK}" "${CASE}"
+canary_dir "${WORK}/canary-build" app.js; CANARY_BEFORE="$(canary "${WORK}/canary-build")"
 chown -R nobody:nogroup "${BUILD}"
 # Deepest first, so no chown goes through a directory nobody owns; root.js and private/ stay root's.
 for b in "${BUILD_ROOT_FILE}" "${BUILD_PRIVATE}"; do chown -h nobody:nogroup "${b}/assets/app.js" "${b}/manifest.json" "${b}/assets" "${b}"; done
+swap_in "${BUILD}/assets" "${WORK}/canary-build" || fail 'build hash: the swap happened'
 # After the hand-over every write into the build runs as nobody; the swap window (driver-copy.sh) shows a root write
 # as a change to root's canary (decision: root-writes-before-the-hand-over).
 build_plant() { as_nobody ln -s -- "${CASE}/root-only" "${BUILD}/assets/planted.js"; }
 build_append() { as_nobody sh -c 'printf "changed\n" >>"$1"' _ "${BUILD}/assets/app.js"; }
-canary_dir "${WORK}/canary-build" app.js; CANARY_BEFORE="$(canary "${WORK}/canary-build")"
-swap_in "${BUILD}/assets" "${WORK}/canary-build" || fail 'build hash: the swap happened'
 build_plant 2>/dev/null
 build_append 2>/dev/null
 swap_out "${BUILD}/assets"
@@ -3209,6 +3212,8 @@ grew 'the fixture commits added caller=root result=clean lines' \
     "${SUITE_CLEAN_BEFORE}" "$(clean_lines)"
 
 equals '/dev/null keeps its mode and owner across the suite (rule 26)' "$(stat -c '%a %u %g %F' /dev/null)" "${DEVNULL_BEFORE}"
+wait "${BOUND_PID}"
+equals 'as_nobody ends a command that outlives its bound, as a timeout' "$(cat -- "${WORK}/bound-rc")" 124
 
 if [ "${fails}" -eq 0 ]; then
     printf '\ndeploy-lib-test: all checks passed\n'

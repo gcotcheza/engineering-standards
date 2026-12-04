@@ -632,7 +632,11 @@ equals 'compose: and exits 0 (dash path)' "${RC}" 0
 hcall() { # hcall ARGS…: a direct run of compose ARGS; OUT ends with RC=, CACHE_MODE is the cache's mode after it
     OUT="$(env -i PATH=/usr/bin:/bin FAKE_CASE="${CF}" FLEET_DEPLOY_REPO=gcotcheza/demo DEPLOY_ROOT_UID="${C_UID:+${C_UID}}" \
         bash -- "${CRUN}/scripts/lib/deploy/compose.sh" run "${CROOT}" "${CDOCKER}" "${CENV}" docker-compose.yml -- "$@" 2>&1; printf 'RC=%s\n' "$?")"
-    CACHE_MODE="$(stat -c %a -- "${CROOT}/bootstrap/cache/config.php" 2>&1)"
+    CACHE_MODE="$(cache_mode 2>&1)"
+}
+cache_mode() { # once root has handed the app tree to nobody, the mode is read as nobody
+    if [ "$(id -u)" = 0 ] && [ "$(stat -c %u -- "${CROOT}")" != 0 ]; then as_nobody /usr/bin/stat -c %a -- "${CROOT}/bootstrap/cache/config.php"
+    else stat -c %a -- "${CROOT}/bootstrap/cache/config.php"; fi
 }
 hfx() { # hfx NAME MODE [root [CANARY]]: a fixture whose app tree holds a cached config at MODE; root hands the tree to
     # nobody deepest first, and with root the cached config stays root's; CANARY opens a swap window at the hand-over
@@ -652,7 +656,7 @@ equals 'cache: exec artisan config:cache leaves the cache' "${CACHE_MODE}" 600
 contains 'cache: and exits 0' "${OUT}" 'RC=0'
 absent 'cache: and says nothing of a missed config:cache' "${OUT}" 'NOTE: compose'
 hfx opt 755; crun "${INIT}; deploy_compose run --rm --no-deps -T app php artisan optimize"
-equals 'cache: run artisan optimize, through deploy_compose, leaves the cache' "$(stat -c %a -- "${CROOT}/bootstrap/cache/config.php")" 600
+equals 'cache: run artisan optimize, through deploy_compose, leaves the cache' "$(cache_mode)" 600
 equals 'cache: and that deploy exits 0' "${RC}" 0
 # Apps that never run config:cache (orbit, memento, …) and gate trees hold no config.php.
 cfx cache-nodir; hcall exec -T app php artisan migrate --force

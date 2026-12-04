@@ -16,9 +16,8 @@ contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 — no [$3] in:"$'\n'
 absent() { case "$2" in *"$3"*) fail "$1 — [$3] is there and must not be:"$'\n'"$2" ;; *) pass "$1" ;; esac; }
 equals() { if [ "$2" = "$3" ]; then pass "$1 is [$3]"; else fail "$1 is [$2], expected [$3]"; fi; }
 
-# give_nobody <path>…: one chown -h per path, deepest first. Each path lies inside es-src-cases, has no .. part
-# and every directory from es-src-cases down to its parent is root's and no link, walked from the top, so none is
-# reached through a directory nobody already owns.
+# give_nobody <path>…: one chown -h per path, deepest first, each inside es-src-cases with no .. part and every
+# directory above it root's and no link (decision: root-writes-before-the-hand-over).
 give_nobody() {
     local p a rest
     for p; do
@@ -50,6 +49,11 @@ equals 'give_nobody refuses a path with a .. part inside it' "$?:${OUT}" \
 OUT="$( (give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app/missing/..) 2>&1)"
 equals 'give_nobody refuses a path that ends in ..' "$?:${OUT}" \
     '1:REFUSED: /srv/deploy-test/es-src-cases/src-app-owned/app/missing/.. has a .. part'
+ln -s -- /srv/deploy-test/es-src-cases/src-app-owned/app/keep /srv/deploy-test/es-src-cases/src-app-owned/app/via || exit 1
+OUT="$( (give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app/via/missing) 2>&1)"
+equals 'give_nobody refuses a path under a link root owns' "$?:${OUT}" \
+    '1:REFUSED: /srv/deploy-test/es-src-cases/src-app-owned/app/via/missing is in a directory root does not own'
+rm -- /srv/deploy-test/es-src-cases/src-app-owned/app/via || exit 1
 give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver /srv/deploy-test/es-src-cases/src-app-owned/app/lib/*.sh \
     /srv/deploy-test/es-src-cases/src-app-owned/app/lib /srv/deploy-test/es-src-cases/src-app-owned/app
 OUT="$( (give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver) 2>&1)"
