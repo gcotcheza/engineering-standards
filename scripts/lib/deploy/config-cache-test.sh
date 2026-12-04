@@ -64,7 +64,7 @@ for m in 644 640 604 755 620 602; do
     contains "check: a $m cache is refused, its mode named" "${OUT}" "REFUSED: config_cache_check: ${APP}/bootstrap/cache/config.php is $m: group or others"
     contains "check: a $m cache exits 1" "${OUT}" 'RC=1'
 done
-app linktarget 644
+app linktarget 644 nobody:nogroup 54322:54322
 make_app linkfile ''
 ln -s "${WORK}/linktarget/bootstrap/cache/config.php" "${APP}/bootstrap/cache/config.php"
 hand_over
@@ -75,6 +75,8 @@ make_app linkdir ''
 rm -r "${APP}/bootstrap/cache"
 ln -s "${WORK}/linktarget/bootstrap/cache" "${APP}/bootstrap/cache"
 hand_over
+[ "$(id -u)" != 0 ] || equals 'hand_over chowns nothing through a linked cache directory' \
+    "$(as_nobody /usr/bin/stat -c %u:%g -- "${WORK}/linktarget/bootstrap/cache/config.php")" 54322:54322
 run config_cache_check "${WORK}/linkdir"
 contains 'check: a cache reached through a linked directory is refused' "${OUT}" "REFUSED: config_cache_check: ${WORK}/linkdir/bootstrap/cache/config.php is not a plain file"
 make_app dirnamed ''
