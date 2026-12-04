@@ -9,12 +9,18 @@ DRIVER_LOCK=/srv/deploy-test/es-driver.lock
 # root_dir <path> <mode>: made if absent; refused unless a real directory, owned by root, with that mode.
 root_dir() {
     [ -e "$1" ] || [ -L "$1" ] || mkdir -m "$2" -- "$1" || return 1
-    [ ! -L "$1" ] && [ -d "$1" ] && [ "$(stat -c '%u %a' -- "$1")" = "0 $2" ] || { printf 'REFUSED: %s is not a real directory owned by root with mode %s\n' "$1" "$2" >&2; return 1; }
+    if [ -L "$1" ] || [ ! -d "$1" ] || [ "$(stat -c '%u %a' -- "$1")" != "0 $2" ]; then
+        printf 'REFUSED: %s is not a real directory owned by root with mode %s\n' "$1" "$2" >&2
+        return 1
+    fi
 }
 # root_lock <path>: made empty with mode 600 if absent; refused unless a regular file, owned by root, with mode 600.
 root_lock() {
     [ -e "$1" ] || [ -L "$1" ] || (umask 077 && set -C && : >"$1") || return 1
-    [ ! -L "$1" ] && [ -f "$1" ] && [ "$(stat -c '%u %a' -- "$1")" = '0 600' ] || { printf 'REFUSED: %s is not a regular file owned by root with mode 600\n' "$1" >&2; return 1; }
+    if [ -L "$1" ] || [ ! -f "$1" ] || [ "$(stat -c '%u %a' -- "$1")" != '0 600' ]; then
+        printf 'REFUSED: %s is not a regular file owned by root with mode 600\n' "$1" >&2
+        return 1
+    fi
 }
 # under_driver_lock <script> <arg>…: unless its parent is the flock holding DRIVER_LOCK, reruns <script> under one;
 # -o leaves the lock with flock alone, so no child the run leaves behind holds it.
