@@ -47,7 +47,8 @@ src_case() { # <case>: a fresh /srv/deploy-test/es-src-cases/<case>, wiped only 
     rm -rf -- "/srv/deploy-test/es-src-cases/$1" || exit 1
     root_dir "/srv/deploy-test/es-src-cases/$1" 755 || exit 1
 }
-# give_nobody <path>…: one chown per path, never through a link, only inside es-src-cases.
+# give_nobody <path>…: one chown per path, never through a link, only inside es-src-cases; deepest first, so no
+# path is reached through a directory nobody already owns.
 give_nobody() {
     local p
     for p; do
@@ -61,8 +62,8 @@ src_case src-app-owned
 root_dir /srv/deploy-test/es-src-cases/src-app-owned/app 755 || exit 1
 copy_driver /srv/deploy-test/es-src-cases/src-app-owned/app/lib 755
 same_as_committed /srv/deploy-test/es-src-cases/src-app-owned/app/lib
-give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app /srv/deploy-test/es-src-cases/src-app-owned/app/lib \
-    /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver /srv/deploy-test/es-src-cases/src-app-owned/app/lib/*.sh
+give_nobody /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver /srv/deploy-test/es-src-cases/src-app-owned/app/lib/*.sh \
+    /srv/deploy-test/es-src-cases/src-app-owned/app/lib /srv/deploy-test/es-src-cases/src-app-owned/app
 same_as_committed /srv/deploy-test/es-src-cases/src-app-owned/app/lib
 OUT="$(setpriv --reuid=65534 --regid=65534 --clear-groups env -i PATH=/usr/bin:/bin bash -- /srv/deploy-test/es-src-cases/src-app-owned/app/lib/driver 2>&1)"
 RC=$?
@@ -76,9 +77,9 @@ root_dir /srv/deploy-test/es-src-cases/src-old-command/root 755 || exit 1
 root_dir /srv/deploy-test/es-src-cases/src-old-command/root/scripts 755 || exit 1
 copy_driver /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib 755
 same_as_committed /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib
-give_nobody /srv/deploy-test/es-src-cases/src-old-command/root /srv/deploy-test/es-src-cases/src-old-command/root/scripts \
-    /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib/driver \
-    /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib/*.sh
+give_nobody /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib/driver /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib/*.sh \
+    /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib /srv/deploy-test/es-src-cases/src-old-command/root/scripts \
+    /srv/deploy-test/es-src-cases/src-old-command/root
 same_as_committed /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib
 OUT="$(setpriv --reuid=65534 --regid=65534 --clear-groups env -i PATH=/usr/bin:/bin bash -- /srv/deploy-test/es-src-cases/src-old-command/root/scripts/lib/driver 2>&1)"
 RC=$?

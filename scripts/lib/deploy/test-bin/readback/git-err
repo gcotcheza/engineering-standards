@@ -1,4 +1,4 @@
 #!/bin/sh
-# A status whose stderr cannot be read back.
+# A status whose stderr cannot be read back: mode 000 on fd 2, only when it is the lib's own temp file.
 echo "warning: noise" >&2
-chmod 000 /proc/self/fd/2
+case $(readlink /proc/$$/fd/2) in /tmp/deploy-git.*) chmod 000 /proc/$$/fd/2 ;; esac
