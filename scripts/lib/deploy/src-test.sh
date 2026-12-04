@@ -114,6 +114,7 @@ RC=$?
 contains 'a driver that is a symlink is refused, even to a root file' "${OUT}" \
     "REFUSED: /srv/deploy-test/es-src-cases/src-symlink/sl/lib/driver is a symlink, ${REFUSAL}"
 absent 'before anything past the libs runs (symlink)' "${OUT}" 'LIBS SOURCED'
+equals 'and exits 1 (symlink)' "${RC}" '1'
 
 if [ "${fails}" -ne 0 ]; then printf 'src-test.sh: %s FAILED\n' "${fails}" >&2; exit 1; fi
 printf 'src-test.sh: all passed\n'
