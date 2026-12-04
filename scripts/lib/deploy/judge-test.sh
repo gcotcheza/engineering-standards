@@ -35,12 +35,13 @@ exit "$rc"
 SH
 cat >"${BIN}/live-git" <<'SH'
 #!/bin/sh
-r=$1; shift; c=${r%/root}
+r=$1; shift; c=${r%/root} sub=$1
+[ "$1" != --no-optional-locks ] || sub=$6
 [ ! -f "$c/live-off" ] || exit 1
-[ "$1" != fetch ] || [ ! -f "$c/land-before-live-fetch" ] || /usr/bin/git -C "$c/origin.git" update-ref refs/heads/main "$(cat "$c/land-before-live-fetch")"
-[ ! -f "$c/fail-live-$1" ] || exit 1
+[ "$sub" != fetch ] || [ ! -f "$c/land-before-live-fetch" ] || /usr/bin/git -C "$c/origin.git" update-ref refs/heads/main "$(cat "$c/land-before-live-fetch")"
+[ ! -f "$c/fail-live-$sub" ] || exit 1
 /usr/bin/git -C "$r" "$@"; rc=$?
-[ "$1" != fetch ] || [ ! -f "$c/land-after-live-fetch" ] || /usr/bin/git -C "$c/origin.git" update-ref refs/heads/main "$(cat "$c/land-after-live-fetch")"
+[ "$sub" != fetch ] || [ ! -f "$c/land-after-live-fetch" ] || /usr/bin/git -C "$c/origin.git" update-ref refs/heads/main "$(cat "$c/land-after-live-fetch")"
 exit "$rc"
 SH
 printf '%s\n' '#!/bin/sh' 'shift' 'exec /usr/bin/git "$@"' >"${BIN}/git-as"

@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-01.3 sha256:8fc4dc2e5c784f730772cc46889a232c11137035d50a2b166b3ec4ea67d65cde
+# fleet-deploy-lib 2026-12-04 sha256:c8138e69a453ae9bedfd7fbe725181964a1a01b1ad16108c24beb044a855f0fa
 # shellcheck shell=bash
 # deploy-on-merge's judge: main as root's mirror fetched it, pinned as MERGE_SHA, refused unless GitHub's signed merge of a
 # head with the same tree, fresh, a fast-forward of root's record. The app classifies next, then judge_rows. decision: deploy-judge-is-one-lib-function
@@ -105,10 +105,8 @@ judge_main() {
     [ "$now" -le "$DEADLINE" ] \
         || refuse "main $MERGE_SHA was merged $(( (now - ts) / 60 )) min ago, past the $(( FRESH_S / 60 ))-min window an unattended deploy has: a person deploys it with $route."
 
-    # shellcheck disable=SC2086
-    deploy_git_or_refuse $GIT fetch origin || refuse "git fetch origin failed in $ROOT; nothing is judged on a stale remote."
-    # shellcheck disable=SC2086
-    deploy_git_or_refuse $GIT rev-parse --verify refs/remotes/origin/main || DEPLOY_GIT_OUT=''
+    deploy_live_git deploy_git_or_refuse "$GIT" fetch origin || refuse "git fetch origin failed in $ROOT; nothing is judged on a stale remote."
+    deploy_live_git deploy_git_or_refuse "$GIT" rev-parse --verify refs/remotes/origin/main || DEPLOY_GIT_OUT=''
     [ "$DEPLOY_GIT_OUT" = "$MERGE_SHA" ] \
         || refuse "MAIN MOVED: origin/main in $ROOT is ${DEPLOY_GIT_OUT:-unreadable}, not $MERGE_SHA, the mirror's main; the next tick judges the new tip."
     live=$(deploy_head_file) || refuse "$ROOT/.git/HEAD does not read as main at a full sha, so the live commit is unknown."
@@ -116,8 +114,7 @@ judge_main() {
         || refuse "LIVE TREE MOVED: $ROOT/.git/HEAD is $live but root's record is $RECORD ($RECORD_FILE). Main moved in the live tree without a deploy; find out why before anything deploys."
     judge_mirror merge-base --is-ancestor "$RECORD" "$MERGE_SHA" \
         || refuse "root's record $RECORD is not an ancestor of main $MERGE_SHA in the mirror, so this is not a fast-forward."
-    # shellcheck disable=SC2086
-    deploy_git_or_refuse $GIT cat-file -e "${MERGE_SHA}^{commit}" \
+    deploy_live_git deploy_git_or_refuse "$GIT" cat-file -e "${MERGE_SHA}^{commit}" \
         || refuse "the live checkout cannot read main $MERGE_SHA after its fetch."
     say "JUDGED #$PR main $MERGE_SHA: GitHub's signed merge of head $HEAD_SHA, same tree, merged $(( (now - ts) / 60 )) min ago, a fast-forward from root's record $RECORD"
 }

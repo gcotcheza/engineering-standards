@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-01.3 sha256:5bf36e7fab5f5e7c8ff4b26c479f9e2875f334146b02466d3028cb997b5969d6
+# fleet-deploy-lib 2026-12-04 sha256:a07f20b22a2430f1501e3d20df330387dcfc7a97e1ab8023ab9ccd477251100d
 # shellcheck shell=bash
 # preflight prints what the box looked like and never refuses; refuse_if_dirty sits ahead of every
 # command that moves the checkout. Both checks refuse a failing git status and a file the index hides from it.
@@ -14,8 +14,7 @@ preflight() {
 refuse_if_dirty() {
     local status rc=0
     deploy_git_plain "$ROOT/.git" || refuse "$(deploy_git_plain_refusal "$ROOT")."
-    # shellcheck disable=SC2086
-    deploy_git_or_refuse $GIT --no-optional-locks -c core.fsmonitor=false status --porcelain || rc=$?
+    deploy_live_git deploy_git_or_refuse "$GIT" status --porcelain || rc=$?
     status=$DEPLOY_GIT_OUT
     [ "$rc" = 0 ] || refuse "git status exited $rc in $ROOT, so the checkout is not known to be clean; a deploy never fast-forwards over it."
     [ -z "$status" ] || refuse "the checkout is dirty; a deploy never fast-forwards over uncommitted work."
@@ -25,8 +24,7 @@ refuse_if_dirty() {
 # A skip-worktree (S) or assume-unchanged (lowercase) file is one git status never reads (card 753).
 deploy_refuse_if_index_hides_edits() {
     local rc=0 kind=assume-unchanged flagged=$'\n([[:lower:]]|S) ([^\n]*)'
-    # shellcheck disable=SC2086
-    deploy_git_or_refuse $GIT --no-optional-locks -c core.fsmonitor=false ls-files -v || rc=$?
+    deploy_live_git deploy_git_or_refuse "$GIT" ls-files -v || rc=$?
     [ "$rc" = 0 ] || refuse "git ls-files exited $rc in $ROOT, so no tracked file is known to be read by git status; a deploy never runs over it."
     [[ $'\n'$DEPLOY_GIT_OUT =~ $flagged ]] || return 0
     [ "${BASH_REMATCH[1]}" != S ] || kind=skip-worktree
@@ -37,8 +35,7 @@ deploy_refuse_if_index_hides_edits() {
 deploy_refuse_if_tracked_dirty() {
     local tracked rc=0
     deploy_git_plain "$ROOT/.git" || refuse "$(deploy_git_plain_refusal "$ROOT")."
-    # shellcheck disable=SC2086
-    deploy_git_or_refuse $GIT --no-optional-locks -c core.fsmonitor=false status --porcelain --untracked-files=no || rc=$?
+    deploy_live_git deploy_git_or_refuse "$GIT" status --porcelain --untracked-files=no || rc=$?
     tracked=$DEPLOY_GIT_OUT
     [ "$rc" = 0 ] || refuse "git status exited $rc in $ROOT, so the tracked files are not known to be the merge and nothing runs over them."
     [ -z "$tracked" ] || {

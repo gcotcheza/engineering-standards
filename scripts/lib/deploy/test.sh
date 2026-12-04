@@ -52,6 +52,10 @@ WORK_PARENT="${DEPLOY_LIB_TEST_TMP:-/srv/worker-scratch}"
 case "${WORK_PARENT}" in /*) ;; *) printf 'DEPLOY_LIB_TEST_TMP must be an absolute path: %s\n' "${WORK_PARENT}" >&2; exit 1 ;; esac
 WORK="$(mktemp -d -p "${WORK_PARENT}" deploy-lib-test.XXXXXXXX)" || { printf 'cannot make a work directory under %s\n' "${WORK_PARENT}" >&2; exit 1; }
 trap 'rm -rf "${WORK:?}"' EXIT
+# Fixed here, never inherited: every case's fakes and driver are rewritten in these two directories.
+BIN="${WORK}/bin"
+CASE_LIB="${WORK}/lib"
+DRIVER_DIR=''
 # The lane label the scratch lint accepts for a lane with no PR (card 537); FLEET_SCRATCH_OWNER is its seam.
 SCRATCH_LABEL="$(printf 'kind=lane\ncard=537\nowner=%s' "${FLEET_SCRATCH_OWNER:-pv}")"
 printf '%s\n' "${SCRATCH_LABEL}" >"${WORK}/.fleet-scratch" || { printf 'cannot label the work directory %s\n' "${WORK}" >&2; exit 1; }
@@ -98,10 +102,11 @@ BIG="needle$(printf '\nfiller%.0s' {1..200000})"
 equals 'matches sees a match on line 1 of a big output' "$( (matches x "${BIG}" 'needle') 2>/dev/null | grep -c '^ok ')" 1
 
 write_driver() {
-    mkdir -p "${CASE}/lib"
+    rm -rf "${CASE_LIB:?}"
+    mkdir -p "${CASE_LIB}"
     cp "${LIB_DIR}/summary.sh" "${LIB_DIR}/resolve.sh" "${LIB_DIR}/ledger.sh" \
-       "${LIB_DIR}/preflight.sh" "${LIB_DIR}/cleanup.sh" "${CASE}/lib/"
-    cat >"${CASE}/lib/driver.sh" <<'SH'
+       "${LIB_DIR}/preflight.sh" "${LIB_DIR}/cleanup.sh" "${CASE_LIB}/"
+    cat >"${CASE_LIB}/driver.sh" <<'SH'
 #!/usr/bin/env bash
 set -u
 D="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
@@ -131,7 +136,7 @@ cd "$ROOT" || exit 64
 deploy_log_open "$PR"
 eval "$FAKE_CALLS"
 SH
-    chmod 0755 "${CASE}/lib/driver.sh"
+    chmod 0755 "${CASE_LIB}/driver.sh"
 }
 
 write_fakes() {
@@ -239,9 +244,9 @@ fixture_template() {
 fixture() {
     CASE="${WORK}/$1"
     ROOT="${CASE}/root"
-    BIN="${CASE}/bin"
     LEDGER="${CASE}/ledger"
     LOGS="${CASE}/logs"
+    rm -rf "${BIN:?}"
     mkdir -p "${BIN}" "${LOGS}"
     : >"${LEDGER}"
 
@@ -336,7 +341,7 @@ run_lib() {
         ${armedenv} \
         ${succeededenv} \
         "${logenv}" \
-        bash -- "${DRIVER_DIR:-${CASE}/lib}/driver.sh" 2>&1)"
+        bash -- "${DRIVER_DIR:-${CASE_LIB}}/driver.sh" 2>&1)"
     RC=$?
     LOGFILE="$(find "${LOGS}" "${CASE}/logroot" -name '*.log' -printf '%T@ %p\n' 2>/dev/null \
         | sort -rn | head -1 | cut -d' ' -f2-)"
@@ -489,17 +494,17 @@ absent 'and nothing resolves' "${OUT}" 'RESOLVED #73'
 
 # --- 1c. the self-location guard: root runs no copy anyone else can write (backlog 317) ---
 # relib <dir>: a copy of the libs and the driver in <dir>, made by root.
-relib() { mkdir -p "$1"; cp -p "${CASE}/lib/"*.sh "$1/"; }
+relib() { mkdir -p "$1"; cp -p "${CASE_LIB}/"*.sh "$1/"; }
 
 fixture src-root-700
 relib "${CASE}/r700/lib"; chmod 700 "${CASE}/r700" "${CASE}/r700/lib"
-DRIVER_DIR="${CASE}/r700/lib"
+DRIVER_DIR="${WORK}/src-root-700/r700/lib"
 run_lib 'say "RAN FROM ROOT 700"'
 contains 'a copy in a root 700 directory runs' "${OUT}" 'RAN FROM ROOT 700'
 
 fixture src-app-owned
 relib "${CASE}/app/lib"; chown -R nobody "${CASE}/app"
-DRIVER_DIR="${CASE}/app/lib"
+DRIVER_DIR="${WORK}/src-app-owned/app/lib"
 run_lib 'say "RAN FROM APP DIR"'
 contains 'a copy the app user owns is refused' "${OUT}" \
     "REFUSED: ${CASE}/app/lib/driver.sh is not owned by root, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
@@ -508,7 +513,7 @@ equals 'and exits 1' "${RC}" '1'
 
 fixture src-old-command
 mkdir -p "${ROOT}/scripts"; relib "${ROOT}/scripts/lib"; chown -R nobody "${ROOT}"
-DRIVER_DIR="${ROOT}/scripts/lib"
+DRIVER_DIR="${WORK}/src-old-command/root/scripts/lib"
 run_lib 'say "OLD COMMAND RAN"'
 contains 'the old command, the tree'"'"'s own deploy.sh run by root, is refused' "${OUT}" \
     "REFUSED: ${ROOT}/scripts/lib/driver.sh is not owned by root, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
@@ -516,7 +521,7 @@ absent 'and nothing of it runs' "${OUT}" 'OLD COMMAND RAN'
 
 fixture src-lib-app-owned
 relib "${CASE}/mixed/lib"; chown nobody "${CASE}/mixed/lib/summary.sh"
-DRIVER_DIR="${CASE}/mixed/lib"
+DRIVER_DIR="${WORK}/src-lib-app-owned/mixed/lib"
 run_lib 'say "RAN WITH APP LIB"'
 contains 'a root deploy.sh beside a summary.sh the app user owns is refused' "${OUT}" \
     "REFUSED: ${CASE}/mixed/lib/summary.sh is not owned by root"
@@ -524,22 +529,22 @@ absent 'and nothing past the libs runs' "${OUT}" 'LIBS SOURCED'
 
 fixture src-group-writable
 relib "${CASE}/gw/lib"; chmod 775 "${CASE}/gw"
-DRIVER_DIR="${CASE}/gw/lib"
+DRIVER_DIR="${WORK}/src-group-writable/gw/lib"
 run_lib 'say "RAN FROM GROUP DIR"'
 contains 'a copy under a group-writable directory is refused' "${OUT}" \
     "REFUSED: ${CASE}/gw is writable by group or others, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
 absent 'before anything past the libs runs' "${OUT}" 'LIBS SOURCED'
 
 fixture src-symlink
-relib "${CASE}/sl/lib"; rm "${CASE}/sl/lib/driver.sh"; ln -s "${CASE}/lib/driver.sh" "${CASE}/sl/lib/driver.sh"
-DRIVER_DIR="${CASE}/sl/lib"
+relib "${CASE}/sl/lib"; rm "${CASE}/sl/lib/driver.sh"; ln -s "${CASE_LIB}/driver.sh" "${CASE}/sl/lib/driver.sh"
+DRIVER_DIR="${WORK}/src-symlink/sl/lib"
 run_lib 'say "RAN THROUGH A LINK"'
 contains 'a deploy.sh that is a symlink is refused, even to a root file' "${OUT}" \
     "REFUSED: ${CASE}/sl/lib/driver.sh is a symlink, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
 
 fixture src-inside-root
 mkdir -p "${ROOT}/scripts"; relib "${ROOT}/scripts/lib"
-DRIVER_DIR="${ROOT}/scripts/lib"
+DRIVER_DIR="${WORK}/src-inside-root/root/scripts/lib"
 run_lib 'say "RAN INSIDE ROOT"'
 contains 'a root-owned copy inside ROOT is refused when ROOT is known' "${OUT}" \
     "REFUSED: ${ROOT}/scripts/lib is at or inside ROOT ${ROOT}, so root does not run it. Deploy with: fleet-deploy <app> <PR#>"
@@ -1334,9 +1339,9 @@ scope_template() {
 scope_fixture() {
     CASE="${WORK}/$1"
     ROOT="${CASE}/root"
-    BIN="${CASE}/bin"
     LEDGER="${CASE}/ledger"
     LOGS="${CASE}/logs"
+    rm -rf "${BIN:?}"
     mkdir -p "${BIN}" "${LOGS}"
     : >"${LEDGER}"
     scope_template
@@ -2095,6 +2100,54 @@ equals 'compose.sh carries summary.sh'\''s deploy_git_bounded unchanged (it cann
     "$(sed -n '/^deploy_git_bounded() {$/,/^}$/p' "${LIB_DIR}/summary.sh" | tail -n +2)"
 contains 'and that copy is the real function, not two empty reads' "$(sed -n '/^deploy_compose_git_bounded() {$/,/^}$/p' "${LIB_DIR}/compose.sh")" '/usr/bin/timeout -k 5'
 
+# --- card 1641: every git on the live checkout goes through deploy_live_git, which reads no replace ref ---
+SEAM_WORDS='--no-optional-locks -c core.fsmonitor=false -c core.useReplaceRefs=false'
+equals 'compose.sh carries summary.sh'\''s live git seam unchanged (it cannot source it)' \
+    "$(sed -n 's/^DEPLOY_COMPOSE_LIVE_GIT_SEAM=//p' "${LIB_DIR}/compose.sh")" \
+    "$(sed -n 's/^DEPLOY_LIVE_GIT_SEAM=//p' "${LIB_DIR}/summary.sh")"
+equals 'and summary.sh'\''s seam is the three settings, not two empty reads' \
+    "$(sed -n 's/^DEPLOY_LIVE_GIT_SEAM=//p' "${LIB_DIR}/summary.sh")" "(${SEAM_WORDS})"
+
+# live_git_unsealed <file>…: each line outside the seam that runs git on the live checkout or a worktree of it.
+live_git_unsealed() {
+    awk '
+        /^deploy_live_git(_config)?\(\) \{$/ { seam = 1 }
+        seam { if ($0 ~ /^\}$/) seam = 0; next }
+        /^[[:space:]]*#/ { next }
+        {
+            line = $0
+            gsub(/deploy_live_git(_config)? [a-z_0-9]+ "(\$GIT|\$\{GIT-\}|\$\{WT_GIT-\}|\$\{DEPLOY_GIT_AS:-git-as\} \$user)"( -C "\$(ROOT|wt|real)")?/, "", line)
+            sub(/git=\("\$\{DEPLOY_GIT_AS:-git-as\}" "\$\(deploy_compose_user "\$1"\)" -C "\$1" "\$\{DEPLOY_COMPOSE_LIVE_GIT_SEAM\[@\]\}"\)/, "", line)
+            if (line ~ /\$GIT([^_A-Za-z0-9]|$)|\$\{GIT[-:}]|\$WT_GIT([^_A-Za-z0-9]|$)|\$\{WT_GIT[-:}]|DEPLOY_GIT_AS|git-as|-C "?\$\{?ROOT/)
+                printf "%s:%d: %s\n", FILENAME, FNR, $0
+        }' "$@"
+}
+equals 'every git on the live checkout in the lib goes through deploy_live_git' \
+    "$(live_git_unsealed "${LIB_DIR}"/{summary,resolve,ledger,preflight,cleanup,compose,literal,ownership,base,config-cache,judge}.sh 2>&1)" ''
+printf '%s\n' 'probe() {' '    deploy_git_or_refuse $GIT rev-parse HEAD' '    deploy_git_bounded ${WT_GIT-} -C "$wt" status' \
+    '    "${DEPLOY_GIT_AS:-git-as}" "$u" -C "$ROOT" log' '    deploy_live_git deploy_git_or_refuse "$GIT" fetch origin' '}' >"${WORK}/live-git-probe.sh"
+equals 'and the pin names each bare live git in a planted file, and not the seam call beside them' \
+    "$(live_git_unsealed "${WORK}/live-git-probe.sh" 2>&1 | cut -d: -f2 | tr '\n' ' ')" '2 3 4 '
+
+# A replace ref in the live checkout swaps the content a plain git reads; the seam reads the real commit.
+fixture live-git-no-replace
+git_at checkout -q -b decoy "${LIVE_SHA}"
+printf 'decoy\n' >"${ROOT}/app/decoy.txt"
+git_at add app/decoy.txt
+git_at commit -q -m decoy
+DECOY_SHA="$(git_at rev-parse HEAD)"
+git_at checkout -q main
+git_at replace "${LIVE_SHA}" "${DECOY_SHA}"
+git_at branch -q -D decoy
+REAL_TREE="$(git -C "${ROOT}" --no-replace-objects rev-parse "${LIVE_SHA}^{tree}")"
+DECOY_TREE="$(git -C "${ROOT}" --no-replace-objects rev-parse "${DECOY_SHA}^{tree}")"
+equals 'replace: a plain git reads the decoy tree for the live commit, so the fixture is live' \
+    "$(git_at rev-parse "${LIVE_SHA}^{tree}")" "${DECOY_TREE}"
+run_lib "deploy_live_git deploy_git_or_refuse \"\$GIT\" rev-parse '${LIVE_SHA}^{tree}' && printf '%s\n' \"\$DEPLOY_GIT_OUT\" >'${CASE}/seam-tree'; deploy_live_git deploy_git_or_refuse \"\$GIT\" cat-file -p '${LIVE_SHA}' && printf '%s\n' \"\$DEPLOY_GIT_OUT\" >'${CASE}/seam-commit'"
+equals 'replace: the seam reads the real tree of the live commit' "$(cat "${CASE}/seam-tree" 2>&1)" "${REAL_TREE}"
+contains 'replace: and cat-file through the seam prints the real commit' "$(cat "${CASE}/seam-commit" 2>&1)" "tree ${REAL_TREE}"
+absent 'replace: and never the decoy' "$(cat "${CASE}/seam-commit" 2>&1)" "tree ${DECOY_TREE}"
+
 fixture git-bounded-hang
 mkdir -p "${CASE}/shim"
 printf '#!/bin/sh\nsetsid sleep 20 &\nexec sleep 600\n' >"${CASE}/shim/git"
@@ -2104,7 +2157,7 @@ LIB_TIMEOUT=60 run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=2;
 took=$((SECONDS - started))
 equals 'bounded: a git that never answers is refused' "RC=${RC}" 'RC=1'
 contains 'bounded: and the refusal says git did not answer' "${OUT}" \
-    "REFUSED: git did not answer in 2s: ${CASE}/shim/git -C ${ROOT} --no-optional-locks -c core.fsmonitor=false status --porcelain"
+    "REFUSED: git did not answer in 2s: ${CASE}/shim/git -C ${ROOT} ${SEAM_WORDS} status --porcelain"
 absent 'bounded: and nothing after it runs' "${OUT}" 'PAST THE DIRTY CHECK'
 if [ "${took}" -lt 15 ]; then pass "bounded: and it took ${took}s, not the git's setsid grandchild's 20"; else fail "bounded: a hanging git held the deploy ${took}s"; fi
 
@@ -2113,7 +2166,7 @@ fifo_at objects/info/alternates
 LIB_TIMEOUT=60 run_lib 'DEPLOY_GIT_TIMEOUT=2; resolve'
 equals 'bounded: a FIFO at objects/info/alternates, past the fast path, is refused' "RC=${RC}" 'RC=1'
 contains 'bounded: and real git is named as the one that did not answer' "${OUT}" \
-    "REFUSED: git did not answer in 2s: git -C ${ROOT} fetch origin"
+    "REFUSED: git did not answer in 2s: git -C ${ROOT} ${SEAM_WORDS} fetch origin"
 
 fixture git-bounded-zero
 LIB_TIMEOUT=60 run_lib 'DEPLOY_GIT_TIMEOUT=0; refuse_if_dirty; printf "PAST THE DIRTY CHECK\n" >&3'
@@ -2130,7 +2183,7 @@ started=${SECONDS}
 LIB_TIMEOUT=60 run_lib "GIT='${CASE}/shim/git -C ${ROOT}'; DEPLOY_GIT_TIMEOUT=1; refuse_if_dirty; printf 'PAST THE DIRTY CHECK\n' >&3"
 took=$((SECONDS - started))
 contains 'bounded: a git that ignores TERM is killed and refused as not answering' "${OUT}" \
-    "REFUSED: git did not answer in 1s: ${CASE}/shim/git -C ${ROOT} --no-optional-locks -c core.fsmonitor=false status --porcelain"
+    "REFUSED: git did not answer in 1s: ${CASE}/shim/git -C ${ROOT} ${SEAM_WORDS} status --porcelain"
 absent 'bounded: and nothing after it runs (KILL)' "${OUT}" 'PAST THE DIRTY CHECK'
 if [ "${took}" -ge 5 ] && [ "${took}" -lt 20 ]; then pass "bounded: and it took ${took}s, so the KILL ended it"; else fail "bounded: the TERM-ignoring git took ${took}s, not the 1s timeout plus the 5s KILL"; fi
 
@@ -2145,9 +2198,9 @@ readback_drop=()
 [ "$(id -u)" != 0 ] || readback_drop=(setpriv '--bounding-set=-dac_override,-dac_read_search' --)
 for which in out err; do
     OUT=$(ROOT="${ROOT}" GIT="${CASE}/shim/git-${which}" "${readback_drop[@]}" \
-        bash -c '. "$1"; . "$2"; exec 3>&1; refuse_if_dirty; echo "PAST THE DIRTY CHECK"' _ "${CASE}/lib/summary.sh" "${CASE}/lib/preflight.sh" 2>&1)
+        bash -c '. "$1"; . "$2"; exec 3>&1; refuse_if_dirty; echo "PAST THE DIRTY CHECK"' _ "${CASE_LIB}/summary.sh" "${CASE_LIB}/preflight.sh" 2>&1)
     contains "bounded: a std${which} that cannot be read back is refused" "${OUT}" \
-        "REFUSED: git output could not be read back: ${CASE}/shim/git-${which} --no-optional-locks -c core.fsmonitor=false status --porcelain"
+        "REFUSED: git output could not be read back: ${CASE}/shim/git-${which} ${SEAM_WORDS} status --porcelain"
     absent "bounded: and the tree is not read as clean (std${which})" "${OUT}" 'PAST THE DIRTY CHECK'
 done
 
@@ -2191,7 +2244,7 @@ for caller in default own; do
     names="${CASE}/names-${caller}" marker="${CASE}/marker-${caller}"
     if [ "${caller}" = own ]; then term_trap="trap 'echo CALLER_TERM >>${marker}; exit 7' TERM"; else term_trap=:; fi
     bash -c '. "$1"; trap "echo CALLER_EXIT >>$3" EXIT; '"${term_trap}"'; DEPLOY_GIT_TIMEOUT=3; deploy_git_bounded "$2" "$4"' \
-        _ "${CASE}/lib/summary.sh" "${CASE}/names-git" "${marker}" "${names}" 2>/dev/null &
+        _ "${CASE_LIB}/summary.sh" "${CASE}/names-git" "${marker}" "${names}" 2>/dev/null &
     pid=$!
     for _ in $(seq 50); do [ -s "${names}" ] && break; sleep 0.2; done
     kill -TERM "${pid}"
@@ -2206,7 +2259,7 @@ for caller in default own; do
     fi
 done
 equals 'bounded: the caller'\''s traps come back after the call, an ignored one still ignored' \
-    "$(bash -c '. "$1"; trap "echo CALLER_EXIT" EXIT; trap "" TERM; deploy_git_bounded true; trap -p EXIT INT TERM' _ "${CASE}/lib/summary.sh")" \
+    "$(bash -c '. "$1"; trap "echo CALLER_EXIT" EXIT; trap "" TERM; deploy_git_bounded true; trap -p EXIT INT TERM' _ "${CASE_LIB}/summary.sh")" \
     "trap -- 'echo CALLER_EXIT' EXIT"$'\n'"trap -- '' SIGTERM"$'\n'"CALLER_EXIT"
 
 fixture record-other-owner
