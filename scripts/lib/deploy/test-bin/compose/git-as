@@ -1,0 +1,13 @@
+#!/bin/sh
+# git-as: status lists FAKE_CASE/bin/tracked, ls-files bin/flags, rev-parse bin/top (default the root) then bin/head;
+# exits bin/git-rc (default 0), logs every call to bin/argv and, like git, opens <root>/.git/HEAD first.
+d=${FAKE_CASE:?}/bin
+printf 'git-as %s\n' "$*" >>"$d/argv"
+: <"$3/.git/HEAD"
+[ ! -e "$d/git-hangs" ] || exec sleep 600
+case " $* " in
+    *' ls-files '*) cat "$d/flags" 2>/dev/null; exit 0 ;;
+    *' rev-parse '*) cat "$d/top" 2>/dev/null || printf '%s\n' "$3"; cat "$d/head"; exit "$(cat "$d/head-rc" 2>/dev/null || echo 0)" ;;
+esac
+cat "$d/tracked" 2>/dev/null
+exit "$(cat "$d/git-rc" 2>/dev/null || echo 0)"

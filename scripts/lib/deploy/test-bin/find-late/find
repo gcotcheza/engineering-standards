@@ -1,0 +1,4 @@
+#!/bin/sh
+# find, but first names FAKE_CASE/filter as clean filter x in FAKE_CASE/wt-pr's own config.
+/usr/bin/git -C "${FAKE_CASE:?}/wt-pr" config --worktree filter.x.clean "${FAKE_CASE}/filter"
+exec /usr/bin/find "$@"

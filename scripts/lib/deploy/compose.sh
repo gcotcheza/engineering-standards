@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-01.3 sha256:f85df4c9482de475d3f4e79c6337e270aa617932f7fa3389837f5733f5c0dea2
+# fleet-deploy-lib 2026-12-04 sha256:b984501b667a757f337e16b13ab1a98dbc9a715cf7d98f7d079c7f3a79e10aa8
 # shellcheck shell=bash
 # Root's compose reads no file the app user can edit: compose files exported beside this lib by
 # fleet-deploy, and root's /etc/fleet/app-env/<app>.env. docs/DECISIONS.md (backlog 320)
@@ -267,6 +267,9 @@ deploy_compose_caches_config() {
     [[ $state == optimize ]]
 }
 
+# summary.sh's DEPLOY_LIVE_GIT_SEAM, which compose.sh run cannot source; test.sh fails if the two drift.
+DEPLOY_COMPOSE_LIVE_GIT_SEAM=(--no-optional-locks -c core.fsmonitor=false -c core.useReplaceRefs=false)
+
 # Before a build, up, create or run (a plain run builds a missing image), the tracked files as the app user
 # sees them, at the exported merge: an edit or a reset seen at this check is refused (cards 363, 371).
 # root, run dir -> 0, or 1 with DEPLOY_COMPOSE_ERR. decision: ignored-files-in-the-build-context-wait
@@ -274,7 +277,7 @@ deploy_compose_tracked() {
     local out rc=0 merge top head flagged=$'\n([[:lower:]]|S) ([^\n]*)'
     local -a git
     deploy_compose_git_plain "$1/.git" || { DEPLOY_COMPOSE_ERR="$1/.git is not a plain git directory (a link, a FIFO or a non-file where git reads), so git is not run in it"; return 1; }
-    git=("${DEPLOY_GIT_AS:-git-as}" "$(deploy_compose_user "$1")" -C "$1" --no-optional-locks -c core.fsmonitor=false -c core.useReplaceRefs=false)
+    git=("${DEPLOY_GIT_AS:-git-as}" "$(deploy_compose_user "$1")" -C "$1" "${DEPLOY_COMPOSE_LIVE_GIT_SEAM[@]}")
     deploy_compose_git_bounded "${git[@]}" status --porcelain --untracked-files=no || rc=$?
     out=$DEPLOY_GIT_OUT
     [ "$rc" = 0 ] || { DEPLOY_COMPOSE_ERR="${DEPLOY_GIT_ERR:-git status exited $rc} in $1, so the tracked files are not known to be the merge and nothing is built over them"; return 1; }

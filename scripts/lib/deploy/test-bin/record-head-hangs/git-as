@@ -1,0 +1,7 @@
+#!/bin/sh
+# git-as, except a read of HEAD that never answers.
+case " $* " in *" symbolic-ref "*) exec sleep 600 ;; esac
+u=$1
+shift
+[ "$1" != -C ] || [ "$(stat -c %U "$2")" = "$u" ] || exit 3
+exec runuser -u "$u" -- env -u HOME git "$@"

@@ -1,0 +1,4 @@
+#!/bin/sh
+# What nobody plants at <app>/bin/stat: run as root, it marks the work directory two levels up, then stats.
+: >"${0%/*}/../../planted-ran"
+exec /usr/bin/stat "$@"

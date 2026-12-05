@@ -1,0 +1,19 @@
+#!/bin/sh
+# git with each argv logged, except the nth key or hooks read, which answers from FAKE_CASE/shim/config-at.
+d=${FAKE_CASE:?}/shim
+printf ' %s \n' "$*" >>"$d/argv"
+case " $* " in
+    *' config --name-only --get-regexp '*|*' config --show-origin --get '*)
+        n=$(( $(cat "$d/config-reads" 2>/dev/null || echo 0) + 1 ))
+        printf '%s\n' "$n" >"$d/config-reads"
+        answer=$(sed -n "s/^$n://p" "$d/config-at")
+        [ -n "$answer" ] || exec git "$@"
+        [ "$answer" != fail ] || { echo 'fatal: the fixture config read failed' >&2; exit 128; }
+        [ "$answer" != unset ] || exit 1
+        case " $* " in
+            *' --show-origin '*) printf 'file:fixture\t%s\n' "$answer" ;;
+            *) printf '%s\n' "$answer" ;;
+        esac
+        exit 0 ;;
+esac
+exec git "$@"
