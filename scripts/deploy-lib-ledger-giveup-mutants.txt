@@ -1,0 +1,4 @@
+# T5 guard-deletion mutant for ledger.sh's heavy-work give-up branch (card 1469), for scripts/guard-mutants.sh.
+#   LIB_TEST=$PWD/scripts/lib/deploy/test.sh GUARD_MUTANTS_TIMEOUT=900 TMPDIR=<dir under /srv/worker-scratch> scripts/guard-mutants.sh scripts/lib/deploy/ledger.sh scripts/deploy-lib-ledger-giveup-mutants.txt
+# Run as root; the rc=75 branch is cut to "if false", and red is test.sh's own 4c FAIL line, not the header-hash FAIL any mutant earns.
+lg-giveup@@for f in "${LIB_TEST%/*}"/*.sh "${LIB_TEST%/*}/VERSION"; do [ "${f##*/}" = ledger.sh ] || cp -p -- "$f" "${MUTANT_TARGET%/*}/" || exit 1; done && DEPLOY_LIB_DIR="${MUTANT_TARGET%/*}" bash "${LIB_TEST%/*}/test.sh" 2>&1 | { ! grep -q '^FAIL a give-up by the serializer is refused as a run that never ran'; }@@    if [ "$rc" = 75 ]; then@@    if false; then
