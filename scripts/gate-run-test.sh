@@ -249,7 +249,8 @@ fi
 if want A14; then
     line=$(grep -F 'rm -rf -- "${RUN_BASE_DIR' "${GR_RUN_SH:-$REPO_ROOT/scripts/lib/gate/run.sh}")
     mkdir -p "$S/a14/-gate/x"; chown -R nobody: "$S/a14"
-    runuser -u nobody -- env RUN_BASE_DIR="$S/a14" APP='' ID='' LINE="$line" bash -c 'eval "$LINE"' 2>/dev/null
+    printf '%s\n' "$line" >"$S/a14-line.sh"; chmod 644 "$S/a14-line.sh"
+    runuser -u nobody -- env RUN_BASE_DIR="$S/a14" APP='' ID='' bash -- "$S/a14-line.sh" 2>/dev/null
     ok A14 '[ -n "$line" ] && [ -d "$S/a14/-gate/x" ]'
 fi
 if want A15; then
