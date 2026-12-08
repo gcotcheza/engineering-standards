@@ -119,7 +119,7 @@ while IFS= read -r hit; do
         judge "${path}:${ln}" "${ptr}" "${ptr#*: }"
         next=${ln}; after=${text#*"${ptr}"}; cont=${ptr}
         while [[ ${cont} == *, && -z ${after//[[:space:]]/} ]]; do
-            next=$((next + 1)); mapfile -s "$((next - 1))" -n 1 -t l <"${path}"; line=${l[0]-}
+            next=$((next + 1)); l=(); mapfile -s "$((next - 1))" -n 1 -t l <"${path}"; line=${l[0]-}
             cont=$(grep -oE "^[[:space:]]*${LIST}" <<<"${line}") || break
             judge "${path}:${next}" "${cont#"${cont%%[![:space:]]*}"}" "${cont}"
             after=${line#"${cont}"}
