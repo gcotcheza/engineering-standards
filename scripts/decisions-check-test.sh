@@ -241,5 +241,12 @@ commit 'Long lines under the header'; run
 matches 'case 27: a header followed by long lines is found' "${OUT}" '^decisions-check: ok \(2 unrolled, 1 rolled up\)$'
 equals  'case 27: exit code' "${RC}" 0
 
+# --- 28. a list continued over two more lines, its last comma on the last line of the file ---
+fresh; printf "a %s: \`first-one\`,\n\`gone-two\`,\n\`gone-three\`,\n" "${KW}" >"${R}/src/e.md"; git -C "${R}" add -- src; run
+matches 'case 28a: the first continued line is read' "${OUT}" 'src/e.md:2: pointer to gone-two '
+matches 'case 28b: the second continued line is read' "${OUT}" 'src/e.md:3: pointer to gone-three '
+equals  'case 28: only those two' "$(grep -c 'pointer to' <<<"${OUT}")" 2
+equals  'case 28: exit code' "${RC}" 1
+
 if [ "${fails}" -gt 0 ]; then printf '%s failure(s)\n' "${fails}" >&2; exit 1; fi
 printf 'decisions-check-test: all cases passed\n'
