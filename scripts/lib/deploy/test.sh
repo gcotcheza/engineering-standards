@@ -1722,6 +1722,15 @@ contains 'and the row is refused rather than guessed' "${OUT}" \
     "gate-ledger: HEAD is ${LIVE_SHA} but the run began at an unreadable HEAD, so the ci run (rc=0) is NOT recorded"
 equals 'and nothing is written' "$(rows "${WRITTEN}")" '0'
 
+# Card 1796: a git that exits 0 but prints nothing armed '' and then matched it, so a row with no sha landed.
+fixture ledger-empty-sha
+WRITTEN="${CASE}/written"
+run_lib "GATE_LEDGER_GIT=true; gate_ledger_arm 2>&3; GATE_SUITE_PASSED=1 GATE_LEDGER=${WRITTEN} gate_ledger_record ci 0 /tmp/ci.log >&3 2>&3; printf 'STILL HERE\n' >&3"
+contains 'a git that exits 0 but names no HEAD gets no row' "${OUT}" \
+    'gate-ledger: git named no HEAD, so the ci run (rc=0) is NOT recorded'
+equals 'and no row without a sha is written' "$(rows "${WRITTEN}")" '0'
+contains 'and the gate carries on regardless' "${OUT}" 'STILL HERE'
+
 # --- 4c. heavy-work gave up: a run that never started is not a verdict ---------------
 # 2026-10-02: a suite that waited out its hour for a slot reached the ledger as rc 1, so
 # the ledger called that commit red and a green re-run was needed to undo a run that

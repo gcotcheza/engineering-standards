@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-10 — the gate ledger writes no row without a sha (deploy-lib VERSION 2026-12-10; the standard is unchanged and VERSION is not bumped)
+**Card 1796.** A git that exited 0 but printed no HEAD armed an empty sha and then matched it, so
+`gate_ledger_record` appended a row whose sha field was empty. It now refuses that run the way it refuses a
+heavy-work give-up: one stderr line saying the run is NOT recorded, no row, return 0. Test case
+`ledger-empty-sha`; T5 mutant table `scripts/deploy-lib-ledger-emptysha-mutants.txt`. Every header is
+re-stamped for 2026-12-10.
+
 ## 2026-12-04 — W11: held items are repeated only in replies to Ghie (VERSION 2026-12-04)
 **Card 1678** (Ghie, 2026-12-04, relayed by the advisor). W11's check told a holding session to open every
 reply to Ghie with each unacknowledged item, and sessions repeated the list in every turn, including turns a

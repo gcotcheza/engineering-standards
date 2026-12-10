@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-01.3 sha256:8d4a69bba0c413d6a4471963702cde5fbbc8d00179011a995cbff26bb28ef2d4
+# fleet-deploy-lib 2026-12-10 sha256:8d4a69bba0c413d6a4471963702cde5fbbc8d00179011a995cbff26bb28ef2d4
 # shellcheck shell=bash
 # One line per gate run: <sha> <ci|e2e> <utc> <rc> <log> <tree|->. ci.sh and e2e.sh write it,
 # gated reads it, and the commit GATE_SHA names is refused unless it holds the rows its test
@@ -74,6 +74,7 @@ gate_ledger_record() {
             return 0
             ;;
     esac
+    [ -n "$sha" ] || { printf 'gate-ledger: git named no HEAD, so the %s run (rc=%s) is NOT recorded\n' "$kind" "$rc" >&2; return 0; }
     if [ "$sha" != "$GATE_ARMED_SHA" ]; then
         printf 'gate-ledger: HEAD is %s but the run began at %s, so the %s run (rc=%s) is NOT recorded\n' \
             "$sha" "${GATE_ARMED_SHA:-an unreadable HEAD}" "$kind" "$rc" >&2

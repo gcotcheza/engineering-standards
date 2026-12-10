@@ -1,0 +1,4 @@
+# T5 guard-deletion mutant for ledger.sh's empty-sha refusal (card 1796), for scripts/guard-mutants.sh.
+#   LIB_TEST=$PWD/scripts/lib/deploy/test.sh GUARD_MUTANTS_TIMEOUT=900 TMPDIR=<dir under /srv/worker-scratch> scripts/guard-mutants.sh scripts/lib/deploy/ledger.sh scripts/deploy-lib-ledger-emptysha-mutants.txt
+# Run as root; the empty-sha line is deleted, and red is test.sh's own ledger-empty-sha FAIL line, not the header-hash FAIL any mutant earns.
+lg-emptysha@@for f in "${LIB_TEST%/*}"/*.sh "${LIB_TEST%/*}/VERSION"; do [ "${f##*/}" = ledger.sh ] || cp -p -- "$f" "${MUTANT_TARGET%/*}/" || exit 1; done && DEPLOY_LIB_DIR="${MUTANT_TARGET%/*}" bash "${LIB_TEST%/*}/test.sh" 2>&1 | { ! grep -q '^FAIL a git that exits 0 but names no HEAD gets no row'; }@@    [ -n "$sha" ] || { printf 'gate-ledger: git named no HEAD, so the %s run (rc=%s) is NOT recorded\n' "$kind" "$rc" >&2; return 0; }@@
