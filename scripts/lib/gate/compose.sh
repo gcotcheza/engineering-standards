@@ -69,14 +69,9 @@ json.dump({"services": out}, open(sys.argv[4], "w"))
 final=$(dc -p "$PROJECT" "${files[@]}" -f "$override" --env-file "$envf" --profile '*' config --format json) || die "compose config failed with $override"
 printf '%s' "$final" | env -i PATH=/usr/bin:/bin /usr/bin/python3 -I -c '
 import json, os, sys
-run, build, project = sys.argv[1], sys.argv[2], sys.argv[3]
+run, build = sys.argv[1], sys.argv[2]
 under = lambda p, d: (p.rstrip("/") + "/").startswith(d + "/")
 cfg = json.load(sys.stdin)
-for kind in ("volumes", "networks"):
-    for key, v in (cfg.get(kind) or {}).items():
-        v = v or {}
-        if not v.get("external") and not str(v.get("name", project + "_" + key)).startswith(project + "_"):
-            sys.exit("compose %s %s: name %s is outside this gate project, so down -v would reach it" % (kind[:-1], key, v.get("name")))
 for name, svc in (cfg.get("services") or {}).items():
     ctx = (svc.get("build") or {}).get("context")
     if ctx and not under(ctx, run + "/tree"): sys.exit("compose %s: build.context %s is outside %s/tree" % (name, ctx, run))
@@ -86,7 +81,7 @@ for name, svc in (cfg.get("services") or {}).items():
         if under(src, run):
             if not v.get("read_only"): sys.exit("compose %s: %s is mounted read-write" % (name, src))
         elif os.path.dirname(src.rstrip("/")) != build: sys.exit("compose %s: bind %s is not the tree or a build dir in %s" % (name, src, build))
-' "$RUN" "$BUILD" "$PROJECT" || die "the compose config failed root's bind check"
+' "$RUN" "$BUILD" || die "the compose config failed root's bind check"
 
 build_dirs_ok() { # every build bind source is the app's own real dir in root's $BUILD, in root's parent
     local d

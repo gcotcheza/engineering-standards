@@ -6,9 +6,11 @@ A network may now set `internal` (deploy and gate); a value other than true or f
 rule. `scripts/lib/gate/compose.sh` renders the config it judges with `-p <gate project>` and passes that
 project to the policy as the app, so the top-level name and every volume and network name are held to the
 gate's project; an app's own `name:` key is overridden by `-p`, and a file judged without `-p` is refused.
-Gate case N1 now expects the policy's sentence, which fires before the gate's own name check; N2 is the
-pass case. External volumes stay refused; that rule is open with the advisor. Every lib header is re-stamped
-for 2026-12-11. Mutants: `cm-internal-bool`, `c-policy-project`, `c-render-project`.
+Gate case N1 now expects the policy's sentence; N2 is the pass case. The gate's own python check of volume
+and network names is deleted, since the policy at the gate project refuses the same names. External volumes
+stay refused; that rule is open with the advisor. Every lib header is re-stamped for 2026-12-11. Mutants:
+`cm-internal-bool`, `c-policy-project`, `c-render-project`; `c-volume-name` moves onto the policy's
+volume-name rule (`scripts/deploy-lib-compose-mutants.txt`), and `c-bind-check` follows the shorter argv.
 Decision: `gate-compose-policy-scope`.
 
 ## 2026-12-04 — W11: held items are repeated only in replies to Ghie (VERSION 2026-12-04)
