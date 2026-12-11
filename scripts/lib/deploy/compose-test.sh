@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Guards scripts/lib/deploy/compose.sh against a stub docker. test.sh runs it as root; the red proofs run it
 # as nobody, with DEPLOY_ROOT_UID standing in for root and the root-only cases skipped by name.
-#   DEPLOY_LIB_DIR=<copy> TMPDIR=<dir> compose-test.sh
+#   DEPLOY_LIB_DIR=<copy> TMPDIR=<a dir the nobody user can traverse, e.g. mode 755> compose-test.sh
 # shellcheck disable=SC2016
 # shellcheck source-path=SCRIPTDIR source=compose-fixture.sh
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/compose-fixture.sh"
@@ -584,6 +584,8 @@ gate_cache list_missing '.' 'rm gate-cache/list'
 contains 'gate cache list_missing: no list is refused' "${OUT}" "ERR=${CF}/gate-cache/list is missing, or not a root-owned file in a root-owned directory that only root can write, so the gate opens no external volume"
 gate_cache list_writable '.' 'chmod 664 gate-cache/list'
 contains 'gate cache list_writable: a group-writable list is refused' "${OUT}" "ERR=${CF}/gate-cache/list is missing, or not a root-owned file in a root-owned directory that only root can write"
+gate_cache list_dir_writable '.' 'chmod 0757 gate-cache && chmod 644 gate-cache/list'
+contains 'gate cache list_dir_writable: a list in an others-writable directory is refused' "${OUT}" "ERR=${CF}/gate-cache/list is missing, or not a root-owned file in a root-owned directory that only root can write"
 gate_cache var_name '.' 'printf "volumes:\n  cache:\n    name: \${CACHE_NAME_C1}\n" >www/demo/compose.prod.yml'
 contains 'gate cache var_name: a declared volume name holding a variable is refused' "${OUT}" "ERR=compose.prod.yml in ${CF}/www/demo names its volume cache with a variable, so its volume names are not known and the gate does not open compose volume cache"
 absent 'gate cache var_name: and the sentence names no value' "${OUT}" 'CACHE_NAME_C1'
