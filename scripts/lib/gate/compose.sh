@@ -43,8 +43,8 @@ done
 # shellcheck source-path=SCRIPTDIR source=../deploy/compose.sh
 . "$RUN/lib/scripts/lib/deploy/compose.sh" || die "the deploy compose policy could not be loaded"
 DEPLOY_APP_BINDS_DIR=$RUN/gate-grants-no-extra-binds DEPLOY_ROOT_UID=$ROOT_UID
-json=$(dc -p "$APP" "${files[@]}" --env-file "$envf" --profile '*' config --format json) || die "compose config failed over the exported files"
-deploy_compose_policy "$TREE" "$json" "$APP" "$envf" dc -p "$APP" "${files[@]}" --env-file "$envf" || die "$DEPLOY_COMPOSE_ERR"
+json=$(dc -p "$PROJECT" "${files[@]}" --env-file "$envf" --profile '*' config --format json) || die "compose config failed over the exported files"
+deploy_compose_policy "$TREE" "$json" "$PROJECT" "$envf" dc -p "$PROJECT" "${files[@]}" --env-file "$envf" || die "$DEPLOY_COMPOSE_ERR"
 
 override=$RUN/override.yml
 [ "$build" = 0 ] || override=$RUN/override-build.yml

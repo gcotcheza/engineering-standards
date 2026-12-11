@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-11 — the gate's compose files are judged as the gate's own project; internal networks pass (deploy-lib VERSION 2026-12-11; the standard is unchanged and VERSION is not bumped)
+**Card 739** (ruled by the advisor and pv). The shared compose policy refused every app's gate compose file.
+A network may now set `internal` (deploy and gate); a value other than true or false is refused by its own
+rule. `scripts/lib/gate/compose.sh` renders the config it judges with `-p <gate project>` and passes that
+project to the policy as the app, so the top-level name and every volume and network name are held to the
+gate's project; an app's own `name:` key is overridden by `-p`, and a file judged without `-p` is refused.
+Gate case N1 now expects the policy's sentence, which fires before the gate's own name check; N2 is the
+pass case. External volumes stay refused; that rule is open with the advisor. Every lib header is re-stamped
+for 2026-12-11. Mutants: `cm-internal-bool`, `c-policy-project`, `c-render-project`.
+Decision: `gate-compose-policy-scope`.
+
 ## 2026-12-04 — W11: held items are repeated only in replies to Ghie (VERSION 2026-12-04)
 **Card 1678** (Ghie, 2026-12-04, relayed by the advisor). W11's check told a holding session to open every
 reply to Ghie with each unacknowledged item, and sessions repeated the list in every turn, including turns a

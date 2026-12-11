@@ -503,6 +503,11 @@ allow_case top_network '.networks = {n: {driver_opts: {"com.docker.network.bridg
 policy_case volume_driver '.volumes.data.driver = "plugin"' 'compose volume data sets driver,'
 policy_case network_driver '.networks = {n: {driver: "macvlan"}}' 'compose network n sets driver,'
 policy_case network_ipam '.networks = {n: {ipam: {config: [{subnet: "10.0.0.0/8"}]}}}' 'compose network n sets ipam,'
+policy_case network_internal_string '.networks = {n: {internal: "yes"}}' 'compose network n sets internal other than a boolean,'
+cfx network-internal
+cjson '.networks = {n: {internal: true}}'
+crun "${INIT}; deploy_compose up -d"
+contains 'network internal: an internal network only restricts, so it passes' "${ARGV}" "--env-file ${CENV} up -d"
 policy_case allow_value '.services.app.security_opt = ["apparmor:unconfined"]' 'compose app sets security_opt,'
 
 # The project is the app root names (FLEET_DEPLOY_REPO), forced with -p; volume and network names carry its prefix.
@@ -525,6 +530,19 @@ policy_case top_name '.name = "memento"' 'compose top level sets name,'
 policy_case volume_name '.volumes.data.name = "memento_pgdata"' 'compose volume data sets name,'
 policy_case network_name '.networks = {n: {name: "memento_default"}}' 'compose network n sets name,'
 policy_case network_external_unlisted '.networks = {n: {external: true, name: "proxy"}}' "compose network n sets external (not on the shared list),"
+policy_case base_name_without_p '.name = "demo-base"' 'compose top level sets name,'
+
+# The gate judges its config rendered with -p <gate project> and passes that project as the app (decision: gate-compose-policy-scope).
+gate_policy() { # case, jq edit, app -> OUT: POLICY=clean or ERR=<sentence>
+    cfx "gate-$1"; cjson "$2"
+    crun "deploy_compose_policy \"\$ROOT\" \"\$(cat -- '${CF}/config.json')\" '$3' \"\$C_ENV_DIR/demo.env\" \"\$DOCKER\" compose && echo POLICY=clean || printf 'ERR=%s\n' \"\$DEPLOY_COMPOSE_ERR\""
+}
+gate_policy project_name '.name = "demo-gate-6162" | .volumes.data.name = "demo-gate-6162_data"' demo-gate-6162
+contains 'gate name: a config rendered with -p <gate project> passes as that project' "${OUT}" 'POLICY=clean'
+gate_policy static_name '.name = "demo"' demo-gate-6162
+contains 'gate name: the static name judged without -p is refused for the gate project' "${OUT}" "ERR=compose top level sets name, which root's compose does not run (policy, backlog 320)"
+gate_policy app_volume_name '.name = "demo-gate-6162" | .volumes.data.name = "demo_data"' demo-gate-6162
+contains 'gate name: a volume named for the app, not the gate project, is refused' "${OUT}" "ERR=compose volume data sets name, which root's compose does not run (policy, backlog 320)"
 cfx names-own
 cjson '.volumes.data.name = "demo_data" | .networks = {n: {name: "demo_n"}, "whisper-net": {external: true, name: "whisper-net"}}'
 crun "${INIT}; deploy_compose up -d"

@@ -116,6 +116,7 @@ commit ahead 'printf more >>README.md' && SHA_ahead=$SHA || exit 2
 commit dotenv 'printf "X=1\n" >.env' && SHA_dotenv=$SHA || exit 2
 commit stack 'printf "include:\n  - /var/www/x/compose.yml\nservices: {}\n" >stack.yml' && SHA_stack=$SHA || exit 2
 commit named 'printf "services:\n  app:\n    image: alpine:3.20\n    volumes:\n      - .:/var/www/html\n      - data:/data\nvolumes:\n  data:\n    name: gt719_data\n" >docker-compose.yml' && SHA_named=$SHA || exit 2
+commit ownname 'printf "name: gt719\nnetworks:\n  back:\n    internal: true\n" >>docker-compose.yml' && SHA_ownname=$SHA || exit 2
 commit profiled 'printf "  assets:\n    image: alpine:3.20\n    profiles: [assets]\n    volumes:\n      - .:/app\n" >>docker-compose.yml' && SHA_profiled=$SHA || exit 2
 NOPUSH=1 commit unpushed 'printf local >>README.md' && SHA_unpushed=$SHA || exit 2
 g -C "$SRC" checkout -q "$BASE" || exit 2
@@ -334,7 +335,11 @@ if want A20; then
 fi
 if want N1; then
     gr "$APP" "$SHA_named" scripts/check.sh -- compose
-    ok N1 '[ "$RC" = 2 ] && [[ $OUT == *"name gt719_data is outside this gate project"* ]] && [ -f "$P/docker.log" ] && ! grep -q "ARGV.* up" "$P/docker.log"'
+    ok N1 '[ "$RC" = 2 ] && [[ $OUT == *"compose volume data sets name, which root"* ]] && [ -f "$P/docker.log" ] && ! grep -q "ARGV.* up" "$P/docker.log"'
+fi
+if want N2; then
+    gr "$APP" "$SHA_ownname" scripts/check.sh -- passf up -d
+    ok N2 '[ "$RC" = 0 ] && grep -q "^ARGV compose .* -p $APP-gate-[0-9a-f]* .* up -d$" "$P/docker.log" && ! grep -q " -p $APP " "$P/docker.log"'
 fi
 if want PF; then
     gr "$APP" "$SHA_profiled" scripts/check.sh -- profiled

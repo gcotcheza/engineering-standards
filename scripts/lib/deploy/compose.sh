@@ -50,6 +50,7 @@ def fleet_off($ok): select(IN($ok[]) | not);
 (.networks // {} | to_entries[] | select(.value.external == true and (.value.name // .key) == "host") | "F\tnetwork \(.key)\texternal host"),
 (.volumes // {} | to_entries[] | select(.value.driver != null and .value.driver != "local") | "F\tvolume \(.key)\tdriver"),
 (.networks // {} | to_entries[] | select(.value.driver != null and .value.driver != "bridge") | "F\tnetwork \(.key)\tdriver"),
+(.networks // {} | to_entries[] | select((.value // {}) | has("internal") and (.internal | type != "boolean")) | "F\tnetwork \(.key)\tinternal other than a boolean"),
 (.networks // {} | to_entries[] | select((.value.ipam // {}) | length > 0) | "F\tnetwork \(.key)\tipam"),
 (select(.name != $app) | "F\ttop level\tname"),
 (.volumes // {} | to_entries[] | select(.value.external != true and ((.value.name // "\($app)_\(.key)") | startswith("\($app)_") | not)) | "F\tvolume \(.key)\tname"),
@@ -65,7 +66,7 @@ def fleet_off($ok): select(IN($ok[]) | not);
   (.volumes[]? | .type | fleet_off(["bind", "volume"]) | "A\t\($s)\tvolumes.type \(.)"),
   empty)),
 (.volumes // {} | to_entries[] | .key as $n | .value // {} | keys[] | fleet_off(["driver", "name"]) | "A\tvolume \($n)\t\(.)"),
-(.networks // {} | to_entries[] | .key as $n | .value // {} | keys[] | fleet_off(["driver", "external", "ipam", "name"]) | "A\tnetwork \($n)\t\(.)"),
+(.networks // {} | to_entries[] | .key as $n | .value // {} | keys[] | fleet_off(["driver", "external", "internal", "ipam", "name"]) | "A\tnetwork \($n)\t\(.)"),
 empty
 '
 
