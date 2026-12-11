@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-01.3 sha256:f85df4c9482de475d3f4e79c6337e270aa617932f7fa3389837f5733f5c0dea2
+# fleet-deploy-lib 2026-12-11.1 sha256:618caa043ce37659bf3dd4830eb02a64c05f2355d7dcc54c321fe904e40799a2
 # shellcheck shell=bash
 # Root's compose reads no file the app user can edit: compose files exported beside this lib by
 # fleet-deploy, and root's /etc/fleet/app-env/<app>.env. docs/DECISIONS.md (backlog 320)
@@ -9,6 +9,8 @@ FLEET_COMPOSE_WORD='^/?[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$'
 . "${FLEET_COMPOSE_LIB%/*}/config-cache.sh"
 # External networks an app may join, by exact name: scribly and reflection share whisper (docs/DECISIONS.md).
 FLEET_COMPOSE_SHARED_NETWORKS="whisper-net"
+# Only the gate's compose.sh, after sourcing this, opens external volumes. decision: gate-cache-volume-allowlist
+unset DEPLOY_COMPOSE_GATE_APP DEPLOY_COMPOSE_GATE_DOCKER
 
 # One rule a line, F|A <service> <key> or P <service> <key> <path>; values never leave jq.
 # A lines come last, so a key both lists refuse is named by its F rule (docs/DECISIONS.md, backlog 320).
@@ -45,11 +47,14 @@ def fleet_off($ok): select(IN($ok[]) | not);
   ($v.build? // empty | "P\t\($s)\tbuild.context\t\(.context // "")"),
   empty)),
 (.volumes // {} | to_entries[] | select((.value.driver_opts // {}) | length > 0) | "F\tvolume \(.key)\tdriver_opts"),
-(.volumes // {} | to_entries[] | select(.value.external == true) | "F\tvolume \(.key)\texternal"),
+(.volumes // {} | to_entries[] | select($gate != "" and ((.value // {}) | has("external") and (.external | type != "boolean"))) | "F\tvolume \(.key)\texternal other than a boolean"),
+(.volumes // {} | to_entries[] | select(.value.external == true and $gate == "") | "F\tvolume \(.key)\texternal"),
+(.volumes // {} | to_entries[] | select(.value.external == true and $gate != "") | (.value.name // .key) as $n | if ($n | type) == "string" and ($n | test("^[A-Za-z0-9][A-Za-z0-9_.-]*$")) then "G\tvolume \(.key)\t\($n)" else "F\tvolume \(.key)\texternal name other than a plain word" end),
 (.networks // {} | to_entries[] | select(.value.driver == "host") | "F\tnetwork \(.key)\tdriver host"),
 (.networks // {} | to_entries[] | select(.value.external == true and (.value.name // .key) == "host") | "F\tnetwork \(.key)\texternal host"),
 (.volumes // {} | to_entries[] | select(.value.driver != null and .value.driver != "local") | "F\tvolume \(.key)\tdriver"),
 (.networks // {} | to_entries[] | select(.value.driver != null and .value.driver != "bridge") | "F\tnetwork \(.key)\tdriver"),
+(.networks // {} | to_entries[] | select((.value // {}) | has("internal") and (.internal | type != "boolean")) | "F\tnetwork \(.key)\tinternal other than a boolean"),
 (.networks // {} | to_entries[] | select((.value.ipam // {}) | length > 0) | "F\tnetwork \(.key)\tipam"),
 (select(.name != $app) | "F\ttop level\tname"),
 (.volumes // {} | to_entries[] | select(.value.external != true and ((.value.name // "\($app)_\(.key)") | startswith("\($app)_") | not)) | "F\tvolume \(.key)\tname"),
@@ -64,8 +69,8 @@ def fleet_off($ok): select(IN($ok[]) | not);
   (.volumes[]? | keys[] | fleet_off(["bind", "read_only", "source", "target", "type", "volume"]) | "A\t\($s)\tvolumes.\(.)"),
   (.volumes[]? | .type | fleet_off(["bind", "volume"]) | "A\t\($s)\tvolumes.type \(.)"),
   empty)),
-(.volumes // {} | to_entries[] | .key as $n | .value // {} | keys[] | fleet_off(["driver", "name"]) | "A\tvolume \($n)\t\(.)"),
-(.networks // {} | to_entries[] | .key as $n | .value // {} | keys[] | fleet_off(["driver", "external", "ipam", "name"]) | "A\tnetwork \($n)\t\(.)"),
+(.volumes // {} | to_entries[] | .key as $n | .value // {} | keys[] | fleet_off(["driver", "name"] + if $gate == "" then [] else ["external"] end) | "A\tvolume \($n)\t\(.)"),
+(.networks // {} | to_entries[] | .key as $n | .value // {} | keys[] | fleet_off(["driver", "external", "internal", "ipam", "name"]) | "A\tnetwork \($n)\t\(.)"),
 empty
 '
 
@@ -111,14 +116,69 @@ deploy_compose_bind_listed() { # path -> 0 when it is exactly a listed path and 
     return 1
 }
 
+# The non-external volume names each deploy compose file declares, uninterpolated: argv app, files. Exit 3 prints
+# "<file>\t<key>" for a name or top-level name holding a variable; any other failure exits nonzero, printing nothing.
+# shellcheck disable=SC2016
+FLEET_COMPOSE_DECLARED_VOLUMES='
+import os, stat, sys, yaml
+class L(yaml.SafeLoader): pass
+def any_tag(loader, suffix, node):
+    if isinstance(node, yaml.MappingNode): return loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode): return loader.construct_sequence(node, deep=True)
+    return loader.construct_scalar(node)
+L.add_multi_constructor("!", any_tag)
+app, names = sys.argv[1], []
+for path in sys.argv[2:]:
+    where = os.path.basename(path)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fd).st_mode): sys.exit(4)
+            docs = [d for d in yaml.load_all(fh, Loader=L) if d is not None]
+    except Exception:
+        sys.exit(4)
+    for doc in docs:
+        if not isinstance(doc, dict) or not isinstance(doc.get("volumes") or {}, dict): sys.exit(4)
+        prefix = str(doc.get("name") or app)
+        if "$" in prefix: print(where + "\ttop-level name"); sys.exit(3)
+        for key, v in (doc.get("volumes") or {}).items():
+            if not isinstance(v or {}, dict): sys.exit(4)
+            if (v or {}).get("external") is True: continue
+            name = str((v or {}).get("name") or "%s_%s" % (prefix, key))
+            if "$" in name: print(where + "\tvolume " + str(key)); sys.exit(3)
+            names.append(name)
+print("\n".join(names))
+'
+
+# A gate opens an external volume only when root's list names it for this app, no live volume of the app's
+# compose project has its name, and no deploy compose file declares it. decision: gate-cache-volume-allowlist
+deploy_compose_gate_volume() { # app, "volume <key>", name -> 0, or 1 with DEPLOY_COMPOSE_ERR naming the key
+    local app=$1 vol=$2 name=$3 f dir line live declared rc=0 listed=0 lines=() files=()
+    f=${DEPLOY_GATE_CACHE_VOLUMES:-/etc/fleet/gate-cache-volumes}
+    { [ -f "$f" ] && deploy_compose_root_only "$f" && deploy_compose_root_only "$(dirname -- "$f")"; } || { DEPLOY_COMPOSE_ERR="$f is missing, or not a root-owned file in a root-owned directory that only root can write, so the gate opens no external volume"; return 1; }
+    mapfile -t lines <"$f"
+    for line in "${lines[@]}"; do [ "$line" != "$app $name" ] || listed=1; done
+    [ "$listed" = 1 ] || { DEPLOY_COMPOSE_ERR="compose $vol is external and $f does not list it for $app (policy, card 739)"; return 1; }
+    live=$("${DEPLOY_COMPOSE_GATE_DOCKER:-}" volume ls --filter "label=com.docker.compose.project=$app" --format '{{.Name}}') || { DEPLOY_COMPOSE_ERR="docker volume ls for $app's compose project failed, so compose $vol may be production's and the gate does not open it"; return 1; }
+    ! grep -qxF -- "$name" <<<"$live" || { DEPLOY_COMPOSE_ERR="compose $vol is listed, but a live volume of $app's compose project has its name, so the gate does not open it"; return 1; }
+    dir=${DEPLOY_APP_TREES_DIR:-/var/www}/$app
+    for line in "$dir"/*; do ! export_is_compose "${line##*/}" || files+=("$line"); done
+    [ "${#files[@]}" -gt 0 ] || { DEPLOY_COMPOSE_ERR="$dir holds no compose file, so compose $vol is not known to be absent from $app's deploy and the gate does not open it"; return 1; }
+    declared=$(env -i PATH=/usr/bin:/bin /usr/bin/python3 -I -c "$FLEET_COMPOSE_DECLARED_VOLUMES" "$app" "${files[@]}") || rc=$?
+    [ "$rc" != 3 ] || { DEPLOY_COMPOSE_ERR="${declared%%$'\t'*} in $dir names its ${declared#*$'\t'} with a variable, so its volume names are not known and the gate does not open compose $vol"; return 1; }
+    [ "$rc" = 0 ] || { DEPLOY_COMPOSE_ERR="a compose file in $dir could not be read or parsed, so compose $vol is not known to be absent from $app's deploy and the gate does not open it"; return 1; }
+    ! grep -qxF -- "$name" <<<"$declared" || { DEPLOY_COMPOSE_ERR="compose $vol is listed, but a compose file in $dir declares a volume of its name, so the gate does not open it"; return 1; }
+}
+
 deploy_compose_policy() { # root, config json, app, env file, compose command… -> 0, or 1 with DEPLOY_COMPOSE_ERR naming service and key
     local root=$1 app=${3:-} env=${4:-} rules kind svc key path raw names keys
     [[ $app =~ ^[a-z0-9-]+$ ]] || { DEPLOY_COMPOSE_ERR="the policy was given no app name"; return 1; }
     deploy_compose_binds "$root" || return 1
     [[ $2 == *[![:space:]]* ]] || { DEPLOY_COMPOSE_ERR="compose config returned nothing, so the policy could not be checked"; return 1; }
-    rules=$(printf '%s' "$2" | jq -r --arg app "$app" --arg shared "$FLEET_COMPOSE_SHARED_NETWORKS" "$FLEET_COMPOSE_POLICY") || { DEPLOY_COMPOSE_ERR="jq could not read the compose config, so no compose call runs"; return 1; }
+    rules=$(printf '%s' "$2" | jq -r --arg app "$app" --arg shared "$FLEET_COMPOSE_SHARED_NETWORKS" --arg gate "${DEPLOY_COMPOSE_GATE_APP:-}" "$FLEET_COMPOSE_POLICY") || { DEPLOY_COMPOSE_ERR="jq could not read the compose config, so no compose call runs"; return 1; }
     while IFS=$'\t' read -r kind svc key path; do
         [ "$kind" != F ] || { DEPLOY_COMPOSE_ERR="compose $svc sets $key, which root's compose does not run (policy, backlog 320)"; return 1; }
+        [ "$kind" != G ] || deploy_compose_gate_volume "$DEPLOY_COMPOSE_GATE_APP" "$svc" "$key" || return 1
         [ "$kind" != A ] || { DEPLOY_COMPOSE_ERR="compose $svc sets $key, which is not on root's compose list (policy, backlog 320)"; return 1; }
         [ "$kind" != P ] || [[ $path == /* && "$(realpath -m -- "$path")/" == "$root"/* ]] || { [ "$key" = volumes ] && deploy_compose_bind_listed "$path"; } || { DEPLOY_COMPOSE_ERR="compose $svc: $key reaches outside $root (policy, backlog 320)"; return 1; }
     done <<<"$rules"
