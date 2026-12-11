@@ -552,7 +552,7 @@ gate_cache() { # case, jq edit, setup run in CF -> OUT: POLICY=clean or ERR=<sen
     mkdir -m 755 "${CF}/gate-cache"
     printf '# gate caches\n\nother demo-other-cache\ndemo demo-ci-cache\ndemo demo_ci-cache\ndemo kq_ci-cache\n' >"${CF}/gate-cache/list"
     chmod 644 "${CF}/gate-cache/list"
-    printf 'services:\n  app:\n    volumes: [demo-ci-cache:/cache]\nvolumes:\n  demo-ci-cache:\n    external: true\n' >"${CROOT}/docker-compose.ci.yml"
+    printf 'services:\n  app:\n    volumes: [demo-ci-cache:/cache]\nvolumes:\n  demo-ci-cache:\n    external: true\n    name: demo-ci-cache\n' >"${CROOT}/docker-compose.ci.yml"
     cat >"${CF}/bin/gate-docker" <<'SH'
 #!/bin/sh
 d=$(dirname "$0")
@@ -568,6 +568,8 @@ SH
 gate_cache listed '.' ':'
 contains 'gate cache listed: a listed cache that a deploy file only references as external passes' "${OUT}" 'POLICY=clean'
 contains 'gate cache listed: and the live check asks docker for the app project'"'"'s volumes' "${ARGV}" 'gate-docker volume ls --filter label=com.docker.compose.project=demo --format {{.Name}}'
+gate_cache listed_unnamed '.' 'printf "volumes:\n  demo-ci-cache:\n    external: true\n" >www/demo/docker-compose.ci.yml'
+contains 'gate cache listed_unnamed: an external reference with no name: also passes' "${OUT}" 'POLICY=clean'
 gate_cache unlisted '.volumes.cache.name = "demo-new-cache"' ':'
 contains 'gate cache unlisted: an external volume root does not list is refused' "${OUT}" "ERR=compose volume cache is external and ${CF}/gate-cache/list does not list it for demo (policy, card 739)"
 gate_cache other_app '.volumes.cache.name = "demo-other-cache"' ':'
