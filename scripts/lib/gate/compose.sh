@@ -7,7 +7,7 @@ LIB=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || exit 2
 RUN=${LIB%/lib/scripts/lib/gate}
 TREE=$RUN/tree
 die() { printf 'gate-compose: REFUSED: %s\n' "$*" >&2; exit 2; }
-read -r APP ID BUILD OWNER ROOT_UID RUN_PATH <"$RUN/compose-context" || die "$RUN/compose-context is unreadable"
+read -r APP ID BUILD OWNER ROOT_UID CACHE_VOLUMES APP_TREES RUN_PATH <"$RUN/compose-context" || die "$RUN/compose-context is unreadable"
 [[ $ID =~ ^[A-Za-z0-9]{10}$ && $RUN == */"$APP"-gate/"$ID" ]] || die "$RUN is not a gate-run run directory"
 
 PROJECT=$APP-gate-$(printf '%s' "$ID" | od -An -tx1 | tr -d ' \n')
@@ -32,7 +32,8 @@ else
     printf '%s\n' "${files[@]}" >"$RUN/compose-used" && printf '%s\n' "$envf" >"$RUN/compose-envfile" || die "cannot record the compose files"
 fi
 
-dc() { env -i PATH="$RUN_PATH" HOME=/root docker compose --project-directory "$TREE" "$@"; }
+gate_docker() { env -i PATH="$RUN_PATH" HOME=/root docker "$@"; }
+dc() { gate_docker compose --project-directory "$TREE" "$@"; }
 # shellcheck source-path=SCRIPTDIR source=export.sh
 . "$LIB/export.sh" || die "the export lib could not be loaded"
 for f in "${files[@]}"; do
@@ -43,6 +44,7 @@ done
 # shellcheck source-path=SCRIPTDIR source=../deploy/compose.sh
 . "$RUN/lib/scripts/lib/deploy/compose.sh" || die "the deploy compose policy could not be loaded"
 DEPLOY_APP_BINDS_DIR=$RUN/gate-grants-no-extra-binds DEPLOY_ROOT_UID=$ROOT_UID
+DEPLOY_COMPOSE_GATE_APP=$APP DEPLOY_COMPOSE_GATE_DOCKER=gate_docker DEPLOY_GATE_CACHE_VOLUMES=$CACHE_VOLUMES DEPLOY_APP_TREES_DIR=$APP_TREES
 json=$(dc -p "$PROJECT" "${files[@]}" --env-file "$envf" --profile '*' config --format json) || die "compose config failed over the exported files"
 deploy_compose_policy "$TREE" "$json" "$PROJECT" "$envf" dc -p "$PROJECT" "${files[@]}" --env-file "$envf" || die "$DEPLOY_COMPOSE_ERR"
 

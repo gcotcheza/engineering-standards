@@ -543,6 +543,71 @@ gate_policy static_name '.name = "demo"' demo-gate-6162
 contains 'gate name: the static name judged without -p is refused for the gate project' "${OUT}" "ERR=compose top level sets name, which root's compose does not run (policy, backlog 320)"
 gate_policy app_volume_name '.name = "demo-gate-6162" | .volumes.data.name = "demo_data"' demo-gate-6162
 contains 'gate name: a volume named for the app, not the gate project, is refused' "${OUT}" "ERR=compose volume data sets name, which root's compose does not run (policy, backlog 320)"
+
+# Gate cache volumes (card 739): demo's gate opens external volume cache only when root's list names it for demo, no
+# live volume of demo's project has its name, and no deploy file in CF/www/demo declares it. decision: gate-cache-volume-allowlist
+gate_cache() { # case, jq edit, setup run in CF -> OUT: POLICY=clean or ERR=<sentence>
+    cfx "gate-cache-$1"
+    cjson ".name = \"demo-gate-6162\" | .services.app.volumes += [{type: \"volume\", source: \"cache\", target: \"/cache\"}] | .volumes.cache = {external: true, name: \"demo-ci-cache\"} | $2"
+    mkdir -m 755 "${CF}/gate-cache"
+    printf '# gate caches\n\nother demo-other-cache\ndemo demo-ci-cache\ndemo demo_ci-cache\ndemo kq_ci-cache\n' >"${CF}/gate-cache/list"
+    chmod 644 "${CF}/gate-cache/list"
+    printf 'services:\n  app:\n    volumes: [demo-ci-cache:/cache]\nvolumes:\n  demo-ci-cache:\n    external: true\n' >"${CROOT}/docker-compose.ci.yml"
+    cat >"${CF}/bin/gate-docker" <<'SH'
+#!/bin/sh
+d=$(dirname "$0")
+printf 'gate-docker %s\n' "$*" >>"$d/argv"
+[ ! -e "$d/volume-ls-fails" ] || exit 1
+cat "$d/live" 2>/dev/null
+exit 0
+SH
+    chmod 0755 "${CF}/bin/gate-docker"
+    (cd "${CF}" && eval "$3") || fail "gate cache $1: setup"
+    crun ". '${SCRIPT_DIR}/../gate/export.sh'; DEPLOY_COMPOSE_GATE_APP=demo DEPLOY_COMPOSE_GATE_DOCKER='${CF}/bin/gate-docker' DEPLOY_GATE_CACHE_VOLUMES='${CF}/gate-cache/list' DEPLOY_APP_TREES_DIR='${CF}/www'; deploy_compose_policy \"\$ROOT\" \"\$(cat -- '${CF}/config.json')\" demo-gate-6162 \"\$C_ENV_DIR/demo.env\" \"\$DOCKER\" compose && echo POLICY=clean || printf 'ERR=%s\n' \"\$DEPLOY_COMPOSE_ERR\""
+}
+gate_cache listed '.' ':'
+contains 'gate cache listed: a listed cache that a deploy file only references as external passes' "${OUT}" 'POLICY=clean'
+contains 'gate cache listed: and the live check asks docker for the app project'"'"'s volumes' "${ARGV}" 'gate-docker volume ls --filter label=com.docker.compose.project=demo --format {{.Name}}'
+gate_cache unlisted '.volumes.cache.name = "demo-new-cache"' ':'
+contains 'gate cache unlisted: an external volume root does not list is refused' "${OUT}" "ERR=compose volume cache is external and ${CF}/gate-cache/list does not list it for demo (policy, card 739)"
+gate_cache other_app '.volumes.cache.name = "demo-other-cache"' ':'
+contains 'gate cache other_app: a name listed only for another app is refused' "${OUT}" "ERR=compose volume cache is external and ${CF}/gate-cache/list does not list it for demo (policy, card 739)"
+gate_cache live '.' 'printf "demo_data\ndemo-ci-cache\n" >bin/live'
+contains 'gate cache live: a live volume of the app project with the name is refused' "${OUT}" "ERR=compose volume cache is listed, but a live volume of demo's compose project has its name, so the gate does not open it"
+gate_cache ls_fails '.' 'touch bin/volume-ls-fails'
+contains 'gate cache ls_fails: a failed volume ls is refused' "${OUT}" "ERR=docker volume ls for demo's compose project failed, so compose volume cache may be production's and the gate does not open it"
+gate_cache declared '.' 'printf "volumes:\n  cache:\n    name: demo-ci-cache\n" >www/demo/compose.prod.yml'
+contains 'gate cache declared: a deploy file declaring the name is refused' "${OUT}" "ERR=compose volume cache is listed, but a compose file in ${CF}/www/demo declares a volume of its name, so the gate does not open it"
+gate_cache declared_default_name '.volumes.cache.name = "demo_ci-cache"' 'printf "volumes:\n  ci-cache: {}\n" >www/demo/compose.prod.yml'
+contains 'gate cache declared_default_name: a declared key named <app>_<key> is refused' "${OUT}" "ERR=compose volume cache is listed, but a compose file in ${CF}/www/demo declares a volume of its name"
+gate_cache list_missing '.' 'rm gate-cache/list'
+contains 'gate cache list_missing: no list is refused' "${OUT}" "ERR=${CF}/gate-cache/list is missing, or not a root-owned file in a root-owned directory that only root can write, so the gate opens no external volume"
+gate_cache list_writable '.' 'chmod 664 gate-cache/list'
+contains 'gate cache list_writable: a group-writable list is refused' "${OUT}" "ERR=${CF}/gate-cache/list is missing, or not a root-owned file in a root-owned directory that only root can write"
+gate_cache var_name '.' 'printf "volumes:\n  cache:\n    name: \${CACHE_NAME_C1}\n" >www/demo/compose.prod.yml'
+contains 'gate cache var_name: a declared volume name holding a variable is refused' "${OUT}" "ERR=compose.prod.yml in ${CF}/www/demo names its volume cache with a variable, so its volume names are not known and the gate does not open compose volume cache"
+absent 'gate cache var_name: and the sentence names no value' "${OUT}" 'CACHE_NAME_C1'
+gate_cache var_prefix '.' 'printf "name: \${PROJECT_C1}\nvolumes:\n  cache: {}\n" >www/demo/compose.prod.yml'
+contains 'gate cache var_prefix: a top-level name holding a variable is refused' "${OUT}" "ERR=compose.prod.yml in ${CF}/www/demo names its top-level name with a variable"
+gate_cache no_files '.' 'rm www/demo/docker-compose.yml www/demo/docker-compose.ci.yml'
+contains 'gate cache no_files: no deploy compose file is refused' "${OUT}" "ERR=${CF}/www/demo holds no compose file, so compose volume cache is not known to be absent from demo's deploy and the gate does not open it"
+gate_cache link '.' 'ln -s docker-compose.ci.yml www/demo/compose.link.yml'
+contains 'gate cache link: a compose file that is a symlink is unreadable and refused' "${OUT}" "ERR=a compose file in ${CF}/www/demo could not be read or parsed, so compose volume cache is not known to be absent from demo's deploy and the gate does not open it"
+gate_cache fifo '.' 'mkfifo www/demo/compose.fifo.yml'
+contains 'gate cache fifo: a compose file that is a FIFO is unreadable and refused' "${OUT}" "ERR=a compose file in ${CF}/www/demo could not be read or parsed"
+gate_cache unparsed '.' 'printf "volumes: !!python/name:SECRET_C2_MARK\n" >www/demo/compose.prod.yml'
+contains 'gate cache unparsed: a compose file safe YAML cannot load is refused' "${OUT}" "ERR=a compose file in ${CF}/www/demo could not be read or parsed"
+absent 'gate cache unparsed: and the loader error, which quotes the file, is never printed' "${OUT}" 'SECRET_C2_MARK'
+gate_cache own_name_passes '.volumes.cache.name = "demo_ci-cache"' 'printf "name: kq\nvolumes:\n  ci-cache: {}\n" >www/demo/compose.prod.yml'
+contains 'gate cache own_name_passes: a file named kq in www/demo prefixes its volumes kq_, so demo_ci-cache passes' "${OUT}" 'POLICY=clean'
+gate_cache own_name_refused '.volumes.cache.name = "kq_ci-cache"' 'printf "name: kq\nvolumes:\n  ci-cache: {}\n" >www/demo/compose.prod.yml'
+contains 'gate cache own_name_refused: and kq_ci-cache, which that file declares, is refused' "${OUT}" "ERR=compose volume cache is listed, but a compose file in ${CF}/www/demo declares a volume of its name"
+gate_cache odd_name '.volumes.cache.name = "demo ci"' ':'
+contains 'gate cache odd_name: an external name that is not a plain word is refused' "${OUT}" "ERR=compose volume cache sets external name other than a plain word, which root's compose does not run"
+gate_cache external_string '.volumes.cache.external = "true"' ':'
+contains 'gate cache external_string: external other than a boolean is refused' "${OUT}" "ERR=compose volume cache sets external other than a boolean, which root's compose does not run"
+C_EXTRA="DEPLOY_COMPOSE_GATE_APP=demo DEPLOY_COMPOSE_GATE_DOCKER=/bin/true DEPLOY_GATE_CACHE_VOLUMES=${WORK}/no-list"
+policy_case volume_external_gate_env '.volumes.data.external = true' 'compose volume data sets external,'
 cfx names-own
 cjson '.volumes.data.name = "demo_data" | .networks = {n: {name: "demo_n"}, "whisper-net": {external: true, name: "whisper-net"}}'
 crun "${INIT}; deploy_compose up -d"

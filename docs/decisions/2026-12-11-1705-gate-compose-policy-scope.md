@@ -1,6 +1,6 @@
 # The gate is judged by its own project; internal networks pass
 
-Card 739, ruled by the advisor and pv. The shared compose policy refused every app's gate compose file. Two parts of that are changed here; a third is left open.
+Card 739, ruled by the advisor and pv. The shared compose policy refused every app's gate compose file. Two parts of that are changed here; the third, external volumes, has its own decision, `gate-cache-volume-allowlist`.
 
 A network may set `internal`, in deploys and gates alike. An internal network only takes access away (its containers get no route out), so it cannot widen what root's compose runs. Only a true or false is accepted: any other value is refused by its own rule, so a value compose might read differently than the policy does never reaches compose.
 
@@ -8,4 +8,4 @@ The gate renders the config it judges with `-p <gate project>` (`<app>-gate-<hex
 
 The resolved config can carry secret values. It goes from compose into a shell variable and from there only through pipes into jq and python; it is never printed, logged or written to a file, and no test prints it.
 
-External volumes stay refused here. Whether that rule should change is open with the advisor and is not decided in this change.
+External volumes stay refused in deploys. In a gate, root's per-app list may open one: decision `gate-cache-volume-allowlist`.

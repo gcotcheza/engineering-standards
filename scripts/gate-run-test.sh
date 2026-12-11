@@ -21,7 +21,12 @@ mkdir -m 755 "$P" "$RB" "$VT" "$S/deploy-src" "$S/gh" "$S/gate-env" "$S/gate-env
 printf 'probe\n' >"$P/fake-etc/probe"
 printf 'APP_KEY=gate-only\n' >"$S/gate-env/$APP/.env.e2e"
 chmod 644 "$S/gate-env/$APP/.env.e2e"
-[ "$ME" = 0 ] || chown -R nobody: "$P" "$RB" "$VT" "$S/gate-env" "$S/redproof"
+mkdir -m 755 "$S/gate-cache" "$S/www" "$S/www/$APP"
+printf '# gate caches\n\nother gt719-other-cache\n%s gt719-ci-cache\n' "$APP" >"$S/gate-cache/list"
+printf 'services:\n  app:\n    image: alpine:3.20\n' >"$S/www/$APP/docker-compose.yml"
+printf 'services:\n  app:\n    volumes: [gt719-ci-cache:/cache]\nvolumes:\n  gt719-ci-cache:\n    external: true\n' >"$S/www/$APP/docker-compose.ci.yml"
+chmod 644 "$S/gate-cache/list" "$S/www/$APP"/*.yml
+[ "$ME" = 0 ] || chown -R nobody: "$P" "$RB" "$VT" "$S/gate-env" "$S/redproof" "$S/gate-cache"
 mkdir -m 755 "$S/bin"
 cp -- "$ENTRY" "$S/bin/gate-run.sh" && ENTRY=$S/bin/gate-run.sh || exit 2
 cp -- "$REPO_ROOT/scripts/gate-run-fake-docker.py" "$P/docker.py"
@@ -117,6 +122,8 @@ commit dotenv 'printf "X=1\n" >.env' && SHA_dotenv=$SHA || exit 2
 commit stack 'printf "include:\n  - /var/www/x/compose.yml\nservices: {}\n" >stack.yml' && SHA_stack=$SHA || exit 2
 commit named 'printf "services:\n  app:\n    image: alpine:3.20\n    volumes:\n      - .:/var/www/html\n      - data:/data\nvolumes:\n  data:\n    name: gt719_data\n" >docker-compose.yml' && SHA_named=$SHA || exit 2
 commit ownname 'printf "name: gt719\nnetworks:\n  back:\n    internal: true\n" >>docker-compose.yml' && SHA_ownname=$SHA || exit 2
+commit cache 'printf "services:\n  app:\n    image: alpine:3.20\n    volumes:\n      - .:/var/www/html\n      - cache:/cache\nvolumes:\n  cache:\n    external: true\n    name: gt719-ci-cache\n" >docker-compose.yml' && SHA_cache=$SHA || exit 2
+commit cacheother 'printf "services:\n  app:\n    image: alpine:3.20\n    volumes:\n      - .:/var/www/html\n      - cache:/cache\nvolumes:\n  cache:\n    external: true\n    name: gt719-other-cache\n" >docker-compose.yml' && SHA_cacheother=$SHA || exit 2
 commit profiled 'printf "  assets:\n    image: alpine:3.20\n    profiles: [assets]\n    volumes:\n      - .:/app\n" >>docker-compose.yml' && SHA_profiled=$SHA || exit 2
 NOPUSH=1 commit unpushed 'printf local >>README.md' && SHA_unpushed=$SHA || exit 2
 g -C "$SRC" checkout -q "$BASE" || exit 2
@@ -129,6 +136,7 @@ gr() { # app sha script [args] -> OUT, RC; the ledger is $S/ledger
     OUT=$(env GATE_RUN_T_RUN_BASE="$RB" GATE_RUN_T_LIB_CLONE="${LIBC:-$ES}" GATE_RUN_T_UID="$ME" GATE_RUN_T_URL_PREFIX="$S/gh/" \
         GATE_RUN_T_SRC="$S/deploy-src" GATE_RUN_T_LEDGER="$P/ledger" GATE_RUN_T_BUILD_BASE="$VT" GATE_RUN_T_ENV_DIR="$S/gate-env" \
         GATE_RUN_T_PATH="$S/bin:/usr/bin:/bin" GATE_RUN_T_APP_USER="${GR_APPU:-$APPU}" GATE_RUN_T_DF="${DFBIN:-/usr/bin/df}" \
+        GATE_RUN_T_CACHE_VOLUMES="$S/gate-cache/list" GATE_RUN_T_APP_TREES="$S/www" \
         "${PRE[@]}" "${RUNAS[@]}" bash -- "$ENTRY" "$@" 2>&1)
     RC=$?
 }
@@ -340,6 +348,26 @@ fi
 if want N2; then
     gr "$APP" "$SHA_ownname" scripts/check.sh -- passf up -d
     ok N2 '[ "$RC" = 0 ] && grep -q "^ARGV compose .* -p $APP-gate-[0-9a-f]* .* up -d$" "$P/docker.log" && ! grep -q " -p $APP " "$P/docker.log"'
+fi
+if want V1; then
+    gr "$APP" "$SHA_cache" scripts/check.sh -- passf up -d
+    ok V1 '[ "$RC" = 0 ] && grep -qxF "ARGV volume ls --filter label=com.docker.compose.project=$APP --format {{.Name}}" "$P/docker.log" && grep -q "^ARGV compose .* up -d$" "$P/docker.log"'
+fi
+if want V2; then
+    gr "$APP" "$SHA_cacheother" scripts/check.sh -- compose
+    ok V2 '[ "$RC" = 2 ] && [[ $OUT == *"compose volume cache is external and $S/gate-cache/list does not list it for $APP"* ]] && ! grep -q "ARGV.* up" "$P/docker.log"'
+fi
+if want V3; then
+    printf '%s_data\ngt719-ci-cache\n' "$APP" >"$P/live-volumes"; gr "$APP" "$SHA_cache" scripts/check.sh -- compose; rm -f "$P/live-volumes"
+    ok V3 '[ "$RC" = 2 ] && [[ $OUT == *"a live volume of $APP'"'"'s compose project has its name"* ]] && ! grep -q "ARGV.* up" "$P/docker.log"'
+fi
+if want V4; then
+    touch "$P/volume-ls-fails"; gr "$APP" "$SHA_cache" scripts/check.sh -- compose; rm -f "$P/volume-ls-fails"
+    ok V4 '[ "$RC" = 2 ] && [[ $OUT == *"docker volume ls for $APP'"'"'s compose project failed"* ]] && ! grep -q "ARGV.* up" "$P/docker.log"'
+fi
+if want V5; then
+    printf 'volumes:\n  ci-cache:\n    name: gt719-ci-cache\n' >"$S/www/$APP/compose.prod.yml"; gr "$APP" "$SHA_cache" scripts/check.sh -- compose; rm -f "$S/www/$APP/compose.prod.yml"
+    ok V5 '[ "$RC" = 2 ] && [[ $OUT == *"a compose file in $S/www/$APP declares a volume of its name"* ]] && ! grep -q "ARGV.* up" "$P/docker.log"'
 fi
 if want PF; then
     gr "$APP" "$SHA_profiled" scripts/check.sh -- profiled
