@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-11 sha256:b30b66bf1dc9fc9838f644a95431cc0bd84e5af84ed3e1bfe9d7dc0fb99908ce
+# fleet-deploy-lib 2026-12-11.1 sha256:618caa043ce37659bf3dd4830eb02a64c05f2355d7dcc54c321fe904e40799a2
 # shellcheck shell=bash
 # Root's compose reads no file the app user can edit: compose files exported beside this lib by
 # fleet-deploy, and root's /etc/fleet/app-env/<app>.env. docs/DECISIONS.md (backlog 320)
