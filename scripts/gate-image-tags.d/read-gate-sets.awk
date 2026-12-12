@@ -87,9 +87,9 @@
             if (lj && substr(s, lj, 1) == "|" && substr(s, lj - 1, 1) != "\\") return 1
             return (substr(s, length(s), 1) == "\\" && substr(mk, length(mk), 1) == "C")
         }
-        # TMK[k] is the mark of token k's first character.
+        # TMK[k] is the mark of token k's first character, TPOS[k] where it starts in s.
         function tokenize(s, mk,   j, n, c, mc, tok, cnt) {
-            split("", T); split("", TMK)
+            split("", T); split("", TMK); split("", TPOS)
             cnt = 0; tok = ""; n = length(s)
             for (j = 1; j <= n; j++) {
                 c = substr(s, j, 1); mc = substr(mk, j, 1)
@@ -97,9 +97,9 @@
                 if (mc == "C" && c ~ /[ \t]/) { if (tok != "") { T[++cnt] = tok; tok = "" } continue }
                 if (mc == "C" && c ~ /[;()&|{}<>]/) {
                     if (tok != "") { T[++cnt] = tok; tok = "" }
-                    T[++cnt] = c; TMK[cnt] = mc; continue
+                    T[++cnt] = c; TMK[cnt] = mc; TPOS[cnt] = j; continue
                 }
-                if (tok == "") TMK[cnt + 1] = mc
+                if (tok == "") { TMK[cnt + 1] = mc; TPOS[cnt + 1] = j }
                 tok = tok c
             }
             if (tok != "") T[++cnt] = tok
@@ -151,20 +151,32 @@
         }
         # decision: t9-conditional-export-may-be-unset
         # eval and env -S are not parsed, whatever their text spells: either notes a conditional
-        # clear at word 0. A $'…' or $"…" command word, or one after command, builtin, env or time, counts too.
-        function evalorsplit(cnt,   k, t, dq, cw, wrap, env) {
+        # clear at word 0. An unquoted $'…' or $"…" outside ${ } counts too as a command word, or
+        # as the first word after command, builtin, env or time.
+        function evalorsplit(cnt, i,   k, t, dq, cw, wrap, env, pe, p) {
             cw = 1; wrap = 0; env = 0
             for (k = 1; k <= cnt; k++) {
+                if (T[k] == "{" && T[k - 1] ~ /\$$/) {
+                    for (pe = 1; pe && k < cnt; ) {
+                        k++; t = T[k]; gsub("[\"" q "\\\\]", "", t)
+                        if (t == "eval") return 1
+                        if (T[k] == "}") pe--; else if (T[k] == "{" && T[k - 1] ~ /\$$/) pe++
+                    }
+                    continue
+                }
                 if (T[k] ~ /^[;&|(){}]$/) { cw = 1; wrap = 0; env = 0; continue }
                 if (T[k] ~ /^[0-9]+$/ && T[k + 1] ~ /^[<>]$/) continue
                 if (T[k] ~ /^[<>]$/) { while (T[k + 1] ~ /^[<>&|]$/) k++; k++; continue }
-                if ((cw || env) && T[k] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
-                dq = (index(T[k], "$" q) || index(T[k], "$\""))
+                if ((cw || env) && T[k] ~ /^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=/) continue
+                dq = 0
+                for (p = 1; p < length(T[k]); p++)
+                    if (substr(T[k], p, 2) ~ ("^\\$[\"" q "]") && substr(LM[i], TPOS[k] + p - 1, 1) == "C") dq = 1
                 if (dq && (cw || wrap)) return 1
                 t = T[k]; gsub("[\"" q "\\\\]", "", t)
                 if (t == "eval") return 1
                 if (env && t ~ /^-[A-Za-z0-9]*S/) return 1
-                if (!cw || t ~ /^(if|while|until|then|do|else|elif|!)$/) continue
+                if (!cw) { if (wrap && t !~ /^-/) { wrap = (t ~ /^(command|builtin|time)$/ || t ~ /(^|\/)env$/); env = (t ~ /(^|\/)env$/) } continue }
+                if (t ~ /^(if|while|until|then|do|else|elif|!)$/) continue
                 wrap = (t ~ /^(command|builtin|time)$/ || t ~ /(^|\/)env$/)
                 env = (t ~ /(^|\/)env$/); cw = 0
             }
@@ -351,7 +363,7 @@
                 if (i <= skipto) continue
                 skipto = LE[i]
                 cnt = tokenize(LS[i], LM[i])
-                if (evalorsplit(cnt)) note("COMPOSE_FILE", "", -1, 1, i, 0)
+                if (evalorsplit(cnt, i)) note("COMPOSE_FILE", "", -1, 1, i, 0)
                 head = 1; ex = 0; dx = 0; eo = 0; un = 0; lc = 0
                 for (k = 1; k <= cnt; k++) {
                     t = T[k]

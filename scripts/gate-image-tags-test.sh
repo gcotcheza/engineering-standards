@@ -2215,6 +2215,17 @@ readonly NL=\$'\\n'
 printf '%s' \$'\\n' \"\$RED\" >/dev/null
 env FOO=\$'x' true
 docker compose up -d --build" gate 6
+    shape_case 145 ansiinexp "export ${CF_GATE}
+X=\${Y%%\$'\\t'*} Z=\${Y#*\$'\\t'}
+dirty+=\"\${dirty:+\$'\\n'}\$e\"
+sep+=\$'\\n'
+body=\"line one
+\${body%\$'\\n'}\"
+command printf '%s' \$'\\n'
+docker compose up -d --build" gate 8
+    shape_case 145 evalinexp "export ${CF_GATE}
+: \${X:=\$(eval \"echo hi\")}
+docker compose up -d --build" unread 3
 
     # 146: a plain line below a call in a function makes that call unread, by its own message.
     shape_case 146 helpersfirst "build() { docker compose up -d --build; }
