@@ -8,7 +8,8 @@ for a compose call only when a plain top-level line above it assigns it: `COMPOS
 `{ }`, `( )`, if, case or loop, in a pipeline or background job, joined to another line, behind `&&` or `||`, or
 sharing its line) makes the call unread, and an unread build is refused (cases 108-109, 112-119, 124-137,
 including K-main-function and K2-brace-group, which counted as set before). A call inside a function or block
-is also refused by such a line below it (case 138). Block keywords count only where a command starts, so
+is also refused by such a line below it (case 138), and a `-f` variable set in the pipe after a heredoc is not
+read (case 142). Block keywords count only where a command starts, so
 `echo done` opens nothing (cases 123, 136). An env long option other than `--ignore-environment`, `--unset` or
 `--` makes the call unread (cases 126, 130). A compose call with no subcommand in a multi-line function is a
 wrapper judged where it is used (case 141; pv's app gate shapes are cases 139-141). A `case` straight after a
