@@ -2255,6 +2255,7 @@ app_case() {
         "gate runs: +${3//./\\.} \\(scripts/e2e\\.sh:$5, -f\\) builds x/app:ci\$"
     equals  "case $1: $2 exit code" "${RC}" 0
 }
+# shellcheck disable=SC2016  # the fixture is a script, not this one's expansion
 APP_ROOT='R="$(cd "$(dirname "$0")/.." && pwd)"'
 # shellcheck disable=SC2016  # the fixtures are scripts, not this one's expansion
 {
