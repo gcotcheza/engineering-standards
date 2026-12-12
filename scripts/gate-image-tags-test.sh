@@ -1336,6 +1336,15 @@ r=scripts/vendor'
     'unset DEPLOY_LIB'
     'exec {DEPLOY_LIB}</dev/null'
     ': "${DEPLOY_LIB%/*}"')
+# An eval above the call is refused by its own reason before the source line's (card 1256).
+form_unread() {
+    if [[ "${form}" == eval* ]]; then
+        matches "case $1: $2" "${OUT}" "unread -f values: +${CF_UNREAD} in scripts/check\\.sh:[0-9]+\$"
+        equals  "case $1: exit code" "${RC}" 1
+    else
+        unread "$1" "$2"
+    fi
+}
 i=0
 for form in "${forms[@]}"; do
     i=$((i + 1))
@@ -1345,7 +1354,7 @@ for form in "${forms[@]}"; do
 . "$DEPLOY_LIB/files.sh"
 docker compose up -d'
     run_es "esform${i}" es
-    unread "74.${i}" "with no helper: ${form%%$'\n'*}"
+    form_unread "74.${i}" "with no helper: ${form%%$'\n'*}"
     pin_helper "esform${i}"
     # shellcheck disable=SC2016  # the fixture is a script, not this one's expansion
     gate_script "esform${i}" check.sh "${PIN_SRC}
@@ -1353,7 +1362,7 @@ ${form}"'
 . "$DEPLOY_LIB/files.sh"
 docker compose up -d'
     run_es "esform${i}" es
-    unread "74.${i}h" "below the helper: ${form%%$'\n'*}"
+    form_unread "74.${i}h" "below the helper: ${form%%$'\n'*}"
 done
 
 # --- 74b. DEPLOY_LIB set in another sourced file, or only inherited -> unjudged --
@@ -2136,7 +2145,7 @@ fi on db\"
 export ${CF_GATE}
 docker compose up -d --build" gate 4
 
-    # 144-145: eval or env -S beside COMPOSE_FILE is not parsed, so the call is unread.
+    # 144-145: eval or env -S, or a $'…' command word, is not parsed, so the calls below are unread.
     shape_case 144 envS "export ${CF_GATE}
 env -S \"COMPOSE_FILE=docker-compose.yml\" docker compose up -d --build" unread 2
     shape_case 144 envSattached "export ${CF_GATE}
@@ -2175,7 +2184,37 @@ docker compose up -d --build" unread 3
 \$'env' -S \"COMPOSE_FILE=docker-compose.yml\" docker compose up -d --build" unread 2
     shape_case 145 evalother "export ${CF_GATE}
 eval \"echo hi\"
-docker compose up -d --build" gate 3
+docker compose up -d --build" unread 3
+    shape_case 145 evalsplitname "export ${CF_GATE}
+eval \"export COMPOSE_\"\"FILE=docker-compose.yml\"
+docker compose up -d --build" unread 3
+    shape_case 145 evalescname "export ${CF_GATE}
+eval 'export COMPOSE\\_FILE=docker-compose.yml'
+docker compose up -d --build" unread 3
+    shape_case 145 envSother "export ${CF_GATE}
+env -S 'true' && echo ok
+docker compose up -d --build" unread 3
+    shape_case 145 commandansi "export ${CF_GATE}
+command \$'eval' \"export COMPOSE_\"\"FILE=docker-compose.yml\"
+docker compose up -d --build" unread 3
+    shape_case 145 rediransi "export ${CF_GATE}
+2>/dev/null \$'eval' \"export COMPOSE_\"\"FILE=docker-compose.yml\"
+docker compose up -d --build" unread 3
+    shape_case 145 prefixansi "export ${CF_GATE}
+X=1 \$'eval' \"export COMPOSE_\"\"FILE=docker-compose.yml\"
+docker compose up -d --build" unread 3
+    shape_case 145 seqansi "export ${CF_GATE}
+true; \$'eval' \"export COMPOSE_\"\"FILE=docker-compose.yml\"
+docker compose up -d --build" unread 3
+    shape_case 145 ifansi "export ${CF_GATE}
+if \$'eval' \"export COMPOSE_\"\"FILE=docker-compose.yml\"; then :; fi
+docker compose up -d --build" unread 3
+    shape_case 145 ansivalues "export ${CF_GATE}
+RED=\$'\\e[31m'
+readonly NL=\$'\\n'
+printf '%s' \$'\\n' \"\$RED\" >/dev/null
+env FOO=\$'x' true
+docker compose up -d --build" gate 6
 
     # 146: a plain line below a call in a function makes that call unread, by its own message.
     shape_case 146 helpersfirst "build() { docker compose up -d --build; }

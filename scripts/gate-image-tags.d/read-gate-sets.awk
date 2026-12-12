@@ -150,26 +150,24 @@
             nasg++; AN[nasg] = nm; AV[nasg] = val; AE[nasg] = ex; AC[nasg] = cond; AL[nasg] = ln; AK[nasg] = k
         }
         # decision: t9-conditional-export-may-be-unset
-        # eval and env -S are not parsed: beside COMPOSE_FILE they note a conditional clear
-        # at word 0. A long --split-string is already an env option this check does not read.
-        # A $'…' or $"…" word can spell either through escapes, so it counts as one.
-        function evalorsplit(cnt,   k, t, env) {
-            env = 0
+        # eval and env -S are not parsed, whatever their text spells: either notes a conditional
+        # clear at word 0. A $'…' or $"…" command word, or one after command, builtin, env or time, counts too.
+        function evalorsplit(cnt,   k, t, dq, cw, wrap, env) {
+            cw = 1; wrap = 0; env = 0
             for (k = 1; k <= cnt; k++) {
-                if (index(T[k], "$" q) || index(T[k], "$\"")) return 1
+                if (T[k] ~ /^[;&|(){}]$/) { cw = 1; wrap = 0; env = 0; continue }
+                if (T[k] ~ /^[0-9]+$/ && T[k + 1] ~ /^[<>]$/) continue
+                if (T[k] ~ /^[<>]$/) { while (T[k + 1] ~ /^[<>&|]$/) k++; k++; continue }
+                if ((cw || env) && T[k] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
+                dq = (index(T[k], "$" q) || index(T[k], "$\""))
+                if (dq && (cw || wrap)) return 1
                 t = T[k]; gsub("[\"" q "\\\\]", "", t)
                 if (t == "eval") return 1
-                if (t ~ /(^|\/)env$/) env = 1
-                else if (env && t ~ /^-[A-Za-z0-9]*S/) return 1
+                if (env && t ~ /^-[A-Za-z0-9]*S/) return 1
+                if (!cw || t ~ /^(if|while|until|then|do|else|elif|!)$/) continue
+                wrap = (t ~ /^(command|builtin|time)$/ || t ~ /(^|\/)env$/)
+                env = (t ~ /(^|\/)env$/); cw = 0
             }
-            return 0
-        }
-        # The joined line outside comments, or a heredoc body that opens on it, names COMPOSE_FILE.
-        function cftouch(i,   p, seg, j) {
-            seg = ""
-            for (p = 1; p <= length(LS[i]); p++) seg = seg (substr(LM[i], p, 1) == "N" ? " " : substr(LS[i], p, 1))
-            if (index(seg, "COMPOSE_FILE")) return 1
-            for (j = LE[i] + 1; j <= NR && M[j] !~ /[^H]/; j++) if (index(L[j], "COMPOSE_FILE")) return 1
             return 0
         }
         # A command in a pipeline or ended by a lone & runs in a subshell; >& and &> are redirects.
@@ -353,7 +351,7 @@
                 if (i <= skipto) continue
                 skipto = LE[i]
                 cnt = tokenize(LS[i], LM[i])
-                if (evalorsplit(cnt) && cftouch(i)) note("COMPOSE_FILE", "", -1, 1, i, 0)
+                if (evalorsplit(cnt)) note("COMPOSE_FILE", "", -1, 1, i, 0)
                 head = 1; ex = 0; dx = 0; eo = 0; un = 0; lc = 0
                 for (k = 1; k <= cnt; k++) {
                     t = T[k]
