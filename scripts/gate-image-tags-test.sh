@@ -2159,6 +2159,20 @@ eval \"\$(cat)\" <<'EOF'
 export COMPOSE_FILE=docker-compose.yml
 EOF
 docker compose up -d --build" unread 5
+    shape_case 145 ansieval "export ${CF_GATE}
+\$'eval' \"export COMPOSE_FILE=docker-compose.yml\"
+docker compose up -d --build" unread 3
+    shape_case 145 localeeval "export ${CF_GATE}
+\$\"eval\" \"export COMPOSE_FILE=docker-compose.yml\"
+docker compose up -d --build" unread 3
+    shape_case 145 escapeeval "export ${CF_GATE}
+\$'\\145val' \"export COMPOSE_FILE=docker-compose.yml\"
+docker compose up -d --build" unread 3
+    shape_case 145 midwordeval "export ${CF_GATE}
+e\$'val' \"export COMPOSE_FILE=docker-compose.yml\"
+docker compose up -d --build" unread 3
+    shape_case 145 ansienv "export ${CF_GATE}
+\$'env' -S \"COMPOSE_FILE=docker-compose.yml\" docker compose up -d --build" unread 2
     shape_case 145 evalother "export ${CF_GATE}
 eval \"echo hi\"
 docker compose up -d --build" gate 3

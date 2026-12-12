@@ -11,8 +11,8 @@ including K-main-function and K2-brace-group, which counted as set before). A ca
 is also refused by any line naming it below, plain or not, with its own message (cases 138, 146), and a `-f`
 variable set in the pipe after a heredoc is not read (case 142). Block keywords count only unquoted and where a
 command starts, so `echo done`, a `fi` continued by a backslash and a `done` inside a multi-line string close
-nothing (cases 123, 136, 143). `eval` or `env -S` on a line naming `COMPOSE_FILE` makes the calls below unread
-(cases 144-145), and an unread `-f "${COMPOSE_FILE}"` names why (case 147). An env long option other than
+nothing (cases 123, 136, 143). `eval` or `env -S`, or any `$'…'`/`$"…"` word, on a line naming `COMPOSE_FILE`
+makes the calls below unread (cases 144-145), and an unread `-f "${COMPOSE_FILE}"` names why (case 147). An env long option other than
 `--ignore-environment`, `--unset` or `--` makes the call unread (cases 126, 130, 144). Sourced files and computed
 names stay open limits, named in the decision. A compose call with no subcommand in a multi-line function is a
 wrapper judged where it is used (case 141; pv's app gate shapes are cases 139-141). A `case` straight after a

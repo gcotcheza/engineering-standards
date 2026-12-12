@@ -141,7 +141,7 @@
                     TD[i, k] = sd
                 }
                 prev = needjoin(L[i], M[i])
-                pf =(cnt >= 3 && T[cnt] == ")" && T[cnt - 1] == "(") ? T[cnt - 2] : ""
+                pf = (cnt >= 3 && T[cnt] == ")" && T[cnt - 1] == "(") ? T[cnt - 2] : ""
             }
         }
         # Every assignment in file order, so a call reads what was set above it
@@ -152,9 +152,11 @@
         # decision: t9-conditional-export-may-be-unset
         # eval and env -S are not parsed: beside COMPOSE_FILE they note a conditional clear
         # at word 0. A long --split-string is already an env option this check does not read.
+        # A $'…' or $"…" word can spell either through escapes, so it counts as one.
         function evalorsplit(cnt,   k, t, env) {
             env = 0
             for (k = 1; k <= cnt; k++) {
+                if (index(T[k], "$" q) || index(T[k], "$\"")) return 1
                 t = T[k]; gsub("[\"" q "\\\\]", "", t)
                 if (t == "eval") return 1
                 if (t ~ /(^|\/)env$/) env = 1
