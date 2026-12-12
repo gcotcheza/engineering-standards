@@ -1767,6 +1767,112 @@ for awkname in read-images read-gate-sets compose-name deploy-lib-reads-only \
     done
 done
 
+# --- 108-112. card 1256: shapes the line reader misread after ES #100 ---------------
+# $1 case, $2 project, $3 the e2e.sh text, $4 unread|prod|gate, $5 the call's line
+shape_case() {
+    service "$2" docker-compose.yml 'x/app:latest' build
+    overlay "$2" docker-compose.ci.yml app 'x/app:ci'
+    gate_script "$2" e2e.sh "$3"
+    run "$2"
+    case "$4" in
+        unread)
+            matches "case $1: $2 may leave COMPOSE_FILE unset, so the build is unread" "${OUT}" \
+                "unread -f values: +COMPOSE_FILE \\(more than one value is set above this line\\) in scripts/e2e\\.sh:$5\$"
+            equals  "case $1: $2 exit code" "${RC}" 1 ;;
+        prod)
+            matches "case $1: $2 builds the production tag" "${OUT}" \
+                "FAIL .*: the gate run at scripts/e2e\\.sh:$5 builds image tag x/app:latest"
+            equals  "case $1: $2 exit code" "${RC}" 1 ;;
+        gate)
+            matches "case $1: $2 builds only the gate tag" "${OUT}" \
+                "gate runs: +docker-compose\\.yml \\+ docker-compose\\.ci\\.yml \\(scripts/e2e\\.sh:$5, [-A-Z_f]+\\) builds x/app:ci\$"
+            equals  "case $1: $2 exit code" "${RC}" 0 ;;
+    esac
+    lacks   "case $1: $2 leaves no call unjudged and no substitution open" "${OUT}" 'never saw close|unjudged calls'
+}
+CF_GATE='COMPOSE_FILE=docker-compose.yml:docker-compose.ci.yml'
+# shellcheck disable=SC2016  # the fixtures are scripts, not this one's expansion
+{
+    # 108: an export behind if, && or || with nothing set above it may not run.
+    shape_case 108 condif "if [ -n \"\${CI:-}\" ]; then export ${CF_GATE}; fi
+docker compose up -d --build" unread 2
+    shape_case 108 condand "[ -n \"\${CI:-}\" ] && export ${CF_GATE}
+docker compose up -d --build" unread 2
+    shape_case 108 condor "[ -z \"\${CI:-}\" ] || export ${CF_GATE}
+docker compose up -d --build" unread 2
+    shape_case 108 condsame "export ${CF_GATE}
+[ -n \"\${CI:-}\" ] && export ${CF_GATE}
+docker compose up -d --build" gate 3
+    shape_case 108 condreset "[ -n \"\${CI:-}\" ] && echo ci; export ${CF_GATE}
+docker compose up -d --build" gate 2
+
+    # 109: env, unset, declare -x and local are read.
+    shape_case 109 unsetcf "export ${CF_GATE}
+unset COMPOSE_FILE
+docker compose up -d --build" prod 3
+    shape_case 109 unsetfn "export ${CF_GATE}
+unset -f COMPOSE_FILE
+docker compose up -d --build" gate 3
+    shape_case 109 envunset "export ${CF_GATE}
+env -u COMPOSE_FILE docker compose up -d --build" prod 2
+    shape_case 109 envclear "export ${CF_GATE}
+env -i docker compose up -d --build" prod 2
+    shape_case 109 envset "export ${CF_GATE}
+env COMPOSE_FILE=docker-compose.yml docker compose up -d --build" prod 2
+    shape_case 109 envkeep "export ${CF_GATE}
+env -u OTHER FOO=1 docker compose up -d --build" gate 2
+    shape_case 109 envunset2 "export ${CF_GATE}
+env -u OTHER -u COMPOSE_FILE docker compose up -d --build" prod 2
+    shape_case 109 exportn "export COMPOSE_FILE=docker-compose.yml
+export -n ${CF_GATE}
+docker compose up -d --build" prod 3
+    shape_case 109 declx "declare -x ${CF_GATE}
+docker compose up -d --build" gate 2
+    shape_case 109 declxprod "export ${CF_GATE}
+declare -x COMPOSE_FILE=docker-compose.yml
+docker compose up -d --build" prod 3
+    shape_case 109 localfn "export ${CF_GATE}
+f() {
+  local COMPOSE_FILE=docker-compose.yml
+  docker compose up -d --build
+}" unread 4
+
+    # 110: pv's v8_multiline_case_call, a case nested straight after a pattern's ) in "$( )".
+    shape_case 110 v8case 'out="$(
+case "$m" in
+  a) case "$n" in
+       b) : ;;
+     esac ;;
+  c) docker compose -f docker-compose.yml build ;;
+esac
+)"' prod 6
+    shape_case 110 v8caseok 'out="$(
+case "$m" in
+  a) case "$n" in
+       b) : ;;
+     esac ;;
+  c) docker compose -f docker-compose.yml -f docker-compose.ci.yml build ;;
+esac
+)"' gate 6
+    shape_case 110 v8caseword 'v="$(case "$m" in a) echo case closed ;; esac)"
+docker compose -f docker-compose.yml -f docker-compose.ci.yml build' gate 2
+
+    # 111: an assignment later on the line is not above the call.
+    shape_case 111 laterprod "export COMPOSE_FILE=docker-compose.yml
+docker compose up -d --build; export ${CF_GATE}" prod 2
+    shape_case 111 latergate "export ${CF_GATE}
+docker compose up -d --build; export COMPOSE_FILE=docker-compose.yml" gate 2
+    shape_case 111 laterbare "docker compose up -d --build; export ${CF_GATE}" prod 1
+
+    # 112: an assignment-only line exports nothing to the call in its $( ).
+    shape_case 112 asgonly "${CF_GATE} OUT=\$(docker compose config -q)
+docker compose up -d --build" prod 2
+    shape_case 112 asgonlyq "${CF_GATE} OUT=\"\$(docker compose config -q)\"
+docker compose up -d --build" prod 2
+    shape_case 112 asgexport "export ${CF_GATE} OUT=\$(docker compose config -q)
+docker compose up -d --build" gate 2
+}
+
 # --- 87/88. the repo's own check, by a relative path and by its exec bit -> case 65's verdict
 # Paths a root-exec guard resolves from this file's own dir, so it reads the check; a mutant runs from a copied scripts/.
 # In place the check reads the central awk files, so these run only where they match this tree's.

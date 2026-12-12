@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-12 — gate-image-tags reads six shell shapes it misread after #100 (the standard and the deploy lib are unchanged; VERSION is not bumped)
+**Card 1256** (personal-vps's #100 reviews). An export behind `if`, `&&`, `||` or in a function, with nothing set
+above it, was read as always set; it now leaves "unset" possible, so a build below it is refused as unread
+(case 108). `unset`, `env -u`/`-i`, `env NAME=value`, `declare`/`typeset`, `local` and `export -n` are read
+(case 109). A
+`case` straight after a case pattern's `)` inside `"$( … )"` now counts, so a nested case spread over lines no
+longer closes the string early and hides the call after it (case 110, pv's v8_multiline_case_call). An
+assignment later on the call's own line no longer counts for it (case 111), and an assignment-only line such as
+`X=a OUT=$(docker compose …)` no longer exports `X` to the call inside (case 112). Each production-tag case has
+a gate-tag twin that passes. Decision: `t9-conditional-export-may-be-unset`.
+
 ## 2026-12-04 — W11: held items are repeated only in replies to Ghie (VERSION 2026-12-04)
 **Card 1678** (Ghie, 2026-12-04, relayed by the advisor). W11's check told a holding session to open every
 reply to Ghie with each unacknowledged item, and sessions repeated the list in every turn, including turns a
@@ -81,7 +92,7 @@ Decision: `security-fix-rides-in-round-pr`.
 quotes, so the quote closed at `"$("`, `${DOWN[@]}` was read as code split on its braces, and the call came out
 with no subcommand, refused as unread under the sourced file. A `$(` inside double quotes is now code until its
 own `)` (a nested `( )` counted, a `(` inside `${ }` and a case pattern's `)` not, at any depth; `case` and
-`esac` count only where a command starts), then the string is quoted again; one never closed is refused as
+`esac` count where a command starts and, since card 1256, straight after a case pattern's `)`), then the string is quoted again; one never closed is refused as
 unread. The call inside is read like any other: a teardown passes, a build there is judged (cases 48e–48g,
 48i, 48j, 48m).
 **A false allow closed, older than this change.** A `COMPOSE_FILE` set as one command's prefix

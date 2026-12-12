@@ -33,6 +33,8 @@
                         }
                         m = m "D"; if (c == "\"") st = 0; j++; continue
                     }
+                    pe = PATEND
+                    if (c !~ /[ \t]/) PATEND = 0
                     if (c == "\\") { if (j < n) { m = m "CC"; j += 2 } else { m = m "C"; j++ } continue }
                     if (c == q) { st = 1; m = m "S"; j++; continue }
                     if (c == "\"") { st = 2; m = m "D"; j++; continue }
@@ -49,14 +51,15 @@
                     }
                     if (ns && c == "$" && substr(line, j + 1, 1) == "{") { BR[ns]++; m = m "CC"; j += 2; continue }
                     if (ns && BR[ns]) { if (c == "}") BR[ns]--; m = m "C"; j++; continue }
-                    if (ns && cmdpos(line, j)) {
+                    if (ns && (cmdpos(line, j) || pe)) {
                         w = substr(line, j, 4); a = substr(line, j + 4, 1)
                         if (w == "case" && (a == "" || a ~ /[ \t]/)) { CS[ns]++; CL[ns "," CS[ns]] = PD[ns] }
                         else if (w == "esac" && CS[ns] && (a == "" || a ~ /[ \t;&|)]/)) CS[ns]--
                     }
                     if (ns && c == "(") PD[ns]++
                     else if (ns && c == ")") {
-                        if (CS[ns] && CL[ns "," CS[ns]] == PD[ns]) ;
+                        # A command starts straight after a case pattern's ), on this line or the next.
+                        if (CS[ns] && CL[ns "," CS[ns]] == PD[ns]) PATEND = 1
                         else if (PD[ns]) PD[ns]--
                         else { ns--; st = 2 }
                     }
@@ -99,9 +102,11 @@
         }
         # Every assignment in file order, so a call reads what was set above it
         # rather than whatever the file happened to set last.
-        function note(nm, val, ex, cond, ln) {
-            nasg++; AN[nasg] = nm; AV[nasg] = val; AE[nasg] = ex; AC[nasg] = cond; AL[nasg] = ln
+        function note(nm, val, ex, cond, ln, k) {
+            nasg++; AN[nasg] = nm; AV[nasg] = val; AE[nasg] = ex; AC[nasg] = cond; AL[nasg] = ln; AK[nasg] = k
         }
+        # Above the call: an earlier line, or this line before the call's word (CURK).
+        function above(z, ln) { return (AL[z] < ln || (AL[z] == ln && AK[z] < CURK)) }
         # The value a call reads: the assignments above it, in order. An
         # unconditional one replaces what is possible, one inside a branch adds
         # to it, and two possible values are not a value (VARSPLIT).
@@ -109,9 +114,11 @@
             S = sprintf("%c", 1)
             poss = ""; np = 0; VARHAVE = 0; VARSPLIT = 0; VARIDX = 0
             for (z = 1; z <= nasg; z++) {
-                if (AL[z] > ln || AN[z] != nm) continue
+                if (!above(z, ln) || AN[z] != nm) continue
                 VARHAVE = 1; VARIDX = z
                 if (!AC[z]) { poss = AV[z]; np = 1; continue }
+                # Nothing set above a branch: unset stays possible beside it.
+                if (!np) np = 1
                 if (index(S poss S, S AV[z] S) == 0) { poss = poss (np ? S : "") AV[z]; np++ }
             }
             VARSPLIT = (np > 1)
@@ -119,7 +126,11 @@
         }
         function varexp(nm, ln,   z, e) {
             e = 0
-            for (z = 1; z <= nasg; z++) if (AL[z] <= ln && AN[z] == nm && AE[z]) e = 1
+            for (z = 1; z <= nasg; z++) {
+                if (!above(z, ln) || AN[z] != nm) continue
+                if (AE[z] > 0) e = 1
+                else if (AE[z] < 0 && !AC[z]) e = 0
+            }
             return e
         }
         function expand(v,   r, nm, val) {
@@ -248,25 +259,41 @@
                 if (i <= skipto) { LDEP[i] = LDEP[jh]; continue }
                 jh = i; skipto = LE[i]
                 cnt = tokenize(LS[i], LM[i])
-                head = 1; ex = 0; dmax = dep; pd = 0
+                head = 1; ex = 0; dx = 0; un = 0; lc = 0; dmax = dep; pd = 0
                 for (k = 1; k <= cnt; k++) {
                     t = T[k]
                     if (t == "(") pd++
                     else if (t == ")" && pd) pd--
                     if (t ~ /^(if|case|for|while|until|\{)$/) { dep++; if (dep > dmax) dmax = dep }
                     else if (t ~ /^(fi|esac|done|\})$/) { if (dep) dep-- }
-                    if (head && t == "export") { ex = 1; head = 0; continue }
+                    if (t == ";") lc = 0
+                    else if ((t == "&" && T[k + 1] == "&") || (t == "|" && T[k + 1] == "|")) lc = 1
+                    cond = (dep > 0 || lc) ? 1 : 0
+                    if (head && t ~ /^(export|declare|typeset|local)$/) { ex = 1; dx = (t == "export"); head = 0; continue }
+                    if (ex && t ~ /^[-+][A-Za-z]+$/) {
+                        if (t ~ /^-[A-Za-z]*x/) dx = 1
+                        else if (t ~ /^-[A-Za-z]*n/ || t ~ /^\+[A-Za-z]*x/) dx = -1
+                        continue
+                    }
+                    if (head && t == "unset") { un = 1; head = 0; continue }
+                    if (un && t !~ /^[;()&|{}<>]$/) {
+                        if (t ~ /^-[A-Za-z]*f/) un = 0
+                        else if (t ~ /^[A-Za-z_][A-Za-z0-9_]*$/) note(t, "", -1, cond, i, k)
+                        continue
+                    }
                     if ((head || ex) && t ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
                         nm = t; sub(/=.*$/, "", nm)
                         vv = t; sub(/^[^=]*=/, "", vv); gsub("[\"" q "]", "", vv)
-                        e = (ex || (k < cnt && T[k + 1] !~ /^[;()&|{}<>]$/)) ? 1 : 0
-                        note(nm, vv, e, (dep > 0) ? 1 : 0, i)
-                        # Held only by one command or one ( ): after it, unset is as possible.
+                        e = ex ? dx : ((k < cnt && T[k + 1] !~ /^[;()&|{}<>]$/) ? 1 : 0)
                         for (z = k + 1; z <= cnt && T[z] ~ /^[A-Za-z_][A-Za-z0-9_]*=/; z++) ;
-                        if (pd || (!ex && z <= cnt && T[z] !~ /^[;()&|{}<>]$/)) note(nm, "", e, 1, i)
+                        # Only a command after the assignments takes them as its environment.
+                        if (!ex && (z > cnt || T[z] ~ /^[;()&|{}<>]$/)) e = 0
+                        note(nm, vv, e, cond, i, k)
+                        # Held only by one command or one ( ): after it, unset is as possible.
+                        if (pd || (!ex && z <= cnt && T[z] !~ /^[;()&|{}<>]$/)) note(nm, "", e, 1, i, k)
                         head = 0; continue
                     }
-                    ex = 0
+                    ex = 0; un = 0
                     head = (t ~ /^[;()&|{}<>]$/ || t ~ /^(then|else|elif|do)$/) ? 1 : 0
                 }
                 LDEP[i] = dmax
@@ -280,7 +307,7 @@
                 CURLN = i
                 cnt = tokenize(LS[i], LM[i])
                 for (k = 1; k <= cnt; k++) {
-                    start = 0; wrap = ""
+                    start = 0; wrap = ""; CURK = k
                     if (T[k] == "docker" && T[k + 1] == "build") pullnote(k + 2, cnt)
                     else if (T[k] == "docker" && T[k + 1] == "buildx" && T[k + 2] == "build") pullnote(k + 3, cnt)
                     if (T[k] == "docker" && T[k + 1] == "compose") start = k + 2
@@ -348,15 +375,25 @@
                                     "pause|unpause|events|wait|cp|convert|push|pull|-)$")
                     teardown = (idle && subc != "-")
                     origin = (named ? "-f" : "")
-                    cfh = 0
-                    for (z = k - 1; z >= 1 && T[z] ~ /^[A-Za-z_][A-Za-z0-9_]*=/; z--)
-                        if (T[z] ~ /^COMPOSE_FILE=/) { cfp = T[z]; sub(/^[^=]*=/, "", cfp); gsub("[\"" q "]", "", cfp); cfh = 1 }
+                    cfh = 0; clr = 0
+                    # The rightmost prefix wins; `env -i` or `env -u COMPOSE_FILE` before the call drops it.
+                    for (z = k - 1; z >= 1; z--) {
+                        if (T[z] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
+                            if (!cfh && T[z] ~ /^COMPOSE_FILE=/) { cfp = T[z]; sub(/^[^=]*=/, "", cfp); gsub("[\"" q "]", "", cfp); cfh = 1 }
+                        } else if (T[z] == "env") {
+                            for (y = z + 1; y < k && T[y] !~ /^[A-Za-z_][A-Za-z0-9_]*=/; y++)
+                                if (T[y] ~ /^(-i|--ignore-environment|-|-uCOMPOSE_FILE|--unset=COMPOSE_FILE)$/ ||
+                                    (T[y] ~ /^(-u|--unset)$/ && T[y + 1] == "COMPOSE_FILE")) clr = 1
+                            break
+                        } else if (T[z] !~ /^-/ && T[z - 1] !~ /^(-u|--unset)$/) break
+                    }
                     if (!named && cfh) {
                         origin = "COMPOSE_FILE"
                         nsep = split(cfp, SEP, ":")
                         for (z = 1; z <= nsep; z++) addfile(SEP[z])
                     } else if (!named) {
                         vv = varval("COMPOSE_FILE", i)
+                        if (clr) VARHAVE = 0
                         if (VARHAVE && varexp("COMPOSE_FILE", i)) {
                             origin = "COMPOSE_FILE"
                             if (VARSPLIT) {
