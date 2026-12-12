@@ -23,6 +23,7 @@ equals() { if [ "$2" = "$3" ]; then pass "$1 is [$3]"; else fail "$1 is [$2], ex
 matches() { if grep -qE "$3" <<<"$2"; then pass "$1"; else fail "$1 — [$2] does not match /$3/"; fi; }
 lacks()   { if grep -qE "$3" <<<"$2"; then fail "$1 — [$2] matches /$3/"; else pass "$1"; fi; }
 CF_UNREAD='COMPOSE_FILE is assigned, exported or cleared other than on a plain top-level line above this call'
+CF_BELOW='COMPOSE_FILE is assigned, exported or cleared on a line below this call, which runs inside a block or function'
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -1769,7 +1770,7 @@ for awkname in read-images read-gate-sets compose-name deploy-lib-reads-only \
 done
 
 # --- 108-119. card 1256: shapes the line reader misread after ES #100 ---------------
-# $1 case, $2 project, $3 the e2e.sh text, $4 unread|envodd|prod|gate, $5 the call's line
+# $1 case, $2 project, $3 the e2e.sh text, $4 unread|below|envodd|prod|gate, $5 the call's line
 shape_case() {
     service "$2" docker-compose.yml 'x/app:latest' build
     overlay "$2" docker-compose.ci.yml app 'x/app:ci'
@@ -1779,6 +1780,10 @@ shape_case() {
         unread)
             matches "case $1: $2 sets COMPOSE_FILE off a plain top-level line, so the build is unread" "${OUT}" \
                 "unread -f values: +${CF_UNREAD} in scripts/e2e\\.sh:$5\$"
+            equals  "case $1: $2 exit code" "${RC}" 1 ;;
+        below)
+            matches "case $1: $2 sets COMPOSE_FILE below a call in a block or function, so the build is unread" "${OUT}" \
+                "unread -f values: +${CF_BELOW} in scripts/e2e\\.sh:$5\$"
             equals  "case $1: $2 exit code" "${RC}" 1 ;;
         envodd)
             matches "case $1: $2 names an env option this check does not read, so the build is unread" "${OUT}" \
@@ -2045,8 +2050,135 @@ docker compose up -d --build" unread 2
     shape_case 138 unsetafterdef "export ${CF_GATE}
 run() { docker compose up -d --build; }
 unset COMPOSE_FILE
-run" unread 2
+run" below 2
+
+    # 143: a closing keyword continued by \ or inside a multi-line string closes nothing.
+    shape_case 143 contfi "if [ -n \"\${CI:-}\" ]; then
+  echo using ci files \\
+fi
+  export ${CF_GATE}
+fi
+docker compose up -d --build" unread 6
+    shape_case 143 quotefi "if [ -n \"\${CI:-}\" ]; then
+  MSG=\"using ci
+fi
+files\"
+  export ${CF_GATE}
+fi
+docker compose up -d --build" unread 7
+    shape_case 143 contdone "while [ -n \"\${CI:-}\" ]; do
+  echo waiting \\
+done
+  export ${CF_GATE}
+  break
+done
+docker compose up -d --build" unread 7
+    shape_case 143 quotedone "while [ -n \"\${CI:-}\" ]; do
+  MSG=\"waiting
+done
+on db\"
+  export ${CF_GATE}
+  break
+done
+docker compose up -d --build" unread 8
+    shape_case 143 contesac "case \"\${CI:-}\" in
+  1) echo ci \\
+esac
+  export ${CF_GATE}
+  ;;
+esac
+docker compose up -d --build" unread 7
+    shape_case 143 quoteesac "case \"\${CI:-}\" in
+  1) MSG=\"ci
+esac
+run\"
+  export ${CF_GATE}
+  ;;
+esac
+docker compose up -d --build" unread 8
+    shape_case 143 contbrace "[ -n \"\${CI:-}\" ] && {
+  echo ci \\
 }
+  export ${CF_GATE}
+}
+docker compose up -d --build" unread 6
+    shape_case 143 quotebrace "[ -n \"\${CI:-}\" ] && {
+  MSG=\"ci
+}
+run\"
+  export ${CF_GATE}
+}
+docker compose up -d --build" unread 7
+    shape_case 143 contthen "if [ -n \"\${CI:-}\" ]; then
+  echo using \\
+then fi
+  export ${CF_GATE}
+fi
+docker compose up -d --build" unread 6
+    shape_case 143 contdo "while [ -n \"\${CI:-}\" ]; do
+  echo waiting \\
+do done
+  export ${CF_GATE}
+  break
+done
+docker compose up -d --build" unread 7
+    shape_case 143 contsemi "if [ -n \"\${CI:-}\" ]; then echo ci; \\
+fi
+export ${CF_GATE}
+docker compose up -d --build" gate 4
+    shape_case 143 contblank "if [ -n \"\${CI:-}\" ]; then echo ci \\
+
+fi
+export ${CF_GATE}
+docker compose up -d --build" gate 5
+    shape_case 143 quoteok "MSG=\"waiting
+fi on db\"
+export ${CF_GATE}
+docker compose up -d --build" gate 4
+
+    # 144-145: eval or env -S beside COMPOSE_FILE is not parsed, so the call is unread.
+    shape_case 144 envS "export ${CF_GATE}
+env -S \"COMPOSE_FILE=docker-compose.yml\" docker compose up -d --build" unread 2
+    shape_case 144 envSattached "export ${CF_GATE}
+env -S'COMPOSE_FILE=docker-compose.yml' docker compose up -d --build" unread 2
+    shape_case 144 envvS "export ${CF_GATE}
+env -vS \"COMPOSE_FILE=docker-compose.yml\" docker compose up -d --build" unread 2
+    shape_case 144 envsplitlong "export ${CF_GATE}
+env --split-string=\"COMPOSE_FILE=docker-compose.yml\" docker compose up -d --build" envodd 2
+    shape_case 145 evalexport "export ${CF_GATE}
+eval \"export COMPOSE_FILE=docker-compose.yml\"
+docker compose up -d --build" unread 3
+    shape_case 145 evalheredoc "export ${CF_GATE}
+eval \"\$(cat <<'EOF'
+export COMPOSE_FILE=docker-compose.yml
+EOF
+)\"
+docker compose up -d --build" unread 6
+    shape_case 145 evalstdin "export ${CF_GATE}
+eval \"\$(cat)\" <<'EOF'
+export COMPOSE_FILE=docker-compose.yml
+EOF
+docker compose up -d --build" unread 5
+    shape_case 145 evalother "export ${CF_GATE}
+eval \"echo hi\"
+docker compose up -d --build" gate 3
+
+    # 146: a plain line below a call in a function makes that call unread, by its own message.
+    shape_case 146 helpersfirst "build() { docker compose up -d --build; }
+export ${CF_GATE}
+build" below 1
+}
+
+# --- 147. a -f value read from COMPOSE_FILE set in a branch names that reason ----------
+service fcfif docker-compose.yml 'x/app:latest' build
+overlay fcfif docker-compose.ci.yml app 'x/app:ci'
+# shellcheck disable=SC2016  # the fixture is a script, not this one's expansion
+gate_script fcfif e2e.sh 'if [ -n "${CI:-}" ]; then COMPOSE_FILE=docker-compose.ci.yml; fi
+docker compose -f "${COMPOSE_FILE}" up -d --build'
+run fcfif
+matches 'case 147: the unread -f value carries the reason COMPOSE_FILE is unread' "${OUT}" \
+    "unread -f values: +\"\\\$\\{COMPOSE_FILE\\}\" \\(${CF_UNREAD}\\) in scripts/e2e\\.sh:2\$"
+equals  'case 147: exit code' "${RC}" 1
 
 # --- 139-141. pv's app gate lines: a plain top-level assign read through -f in a wrapper -
 # $1 case, $2 project, $3 gate file, $4 the e2e.sh text, $5 the call's line

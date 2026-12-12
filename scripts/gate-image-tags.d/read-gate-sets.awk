@@ -87,8 +87,9 @@
             if (lj && substr(s, lj, 1) == "|" && substr(s, lj - 1, 1) != "\\") return 1
             return (substr(s, length(s), 1) == "\\" && substr(mk, length(mk), 1) == "C")
         }
+        # TMK[k] is the mark of token k's first character.
         function tokenize(s, mk,   j, n, c, mc, tok, cnt) {
-            split("", T)
+            split("", T); split("", TMK)
             cnt = 0; tok = ""; n = length(s)
             for (j = 1; j <= n; j++) {
                 c = substr(s, j, 1); mc = substr(mk, j, 1)
@@ -96,29 +97,34 @@
                 if (mc == "C" && c ~ /[ \t]/) { if (tok != "") { T[++cnt] = tok; tok = "" } continue }
                 if (mc == "C" && c ~ /[;()&|{}<>]/) {
                     if (tok != "") { T[++cnt] = tok; tok = "" }
-                    T[++cnt] = c; continue
+                    T[++cnt] = c; TMK[cnt] = mc; continue
                 }
+                if (tok == "") TMK[cnt + 1] = mc
                 tok = tok c
             }
             if (tok != "") T[++cnt] = tok
             return cnt
         }
         # decision: t9-conditional-export-may-be-unset
-        # A keyword opens or closes a block only where a command starts.
-        function blocks(   i, k, cnt, t, sd, cp, was, prev, f, STK, FNS, pf, y) {
-            sd = 0; prev = 0; pf = ""
+        # A keyword opens or closes a block only unquoted and where a command starts;
+        # a line a trailing \ continues keeps the position the line before it ended in.
+        function blocks(   i, k, cnt, t, sd, cp, was, prev, bsj, f, STK, FNS, pf, y) {
+            sd = 0; prev = 0; bsj = 0; pf = ""
             for (i = 1; i <= NR; i++) {
                 cnt = tokenize(L[i], M[i])
                 LDEP[i] = sd
                 for (y = sd; y >= 1 && INFN[i] == ""; y--) if (STK[y] == "{") INFN[i] = FNS[y]
-                if (!cnt) continue
+                if (!cnt) { bsj = 0; continue }
                 f = match(L[i], /[^ \t]/)
                 TOPL[i] = (!sd && !prev && substr(M[i], f, 1) == "C" && !needjoin(L[i], M[i]))
                 PLAINCF[i] = TOPL[i] && ((cnt == 1 && T[1] ~ /^COMPOSE_FILE=/) ||
                     (cnt == 2 && T[1] == "export" && T[2] ~ /^COMPOSE_FILE(=|$)/))
-                cp = 1
+                if (!bsj) cp = 1
+                bsj = (substr(L[i], length(L[i]), 1) == "\\" && substr(M[i], length(M[i]), 1) == "C")
                 for (k = 1; k <= cnt; k++) {
-                    t = T[k]; was = cp; cp = 0
+                    t = T[k]
+                    if (k == cnt && bsj && t == "\\") break
+                    was = cp && TMK[k] == "C"; cp = 0
                     if (t == "(") { STK[++sd] = "("; cp = 1 }
                     else if (t == ")") { if (sd && STK[sd] == "(") { sd--; cp = (T[k - 1] == "(") } else cp = (sd && STK[sd] == "case") }
                     else if (t ~ /^[;&|]$/) cp = 1
@@ -135,13 +141,34 @@
                     TD[i, k] = sd
                 }
                 prev = needjoin(L[i], M[i])
-                pf = (cnt >= 3 && T[cnt] == ")" && T[cnt - 1] == "(") ? T[cnt - 2] : ""
+                pf =(cnt >= 3 && T[cnt] == ")" && T[cnt - 1] == "(") ? T[cnt - 2] : ""
             }
         }
         # Every assignment in file order, so a call reads what was set above it
         # rather than whatever the file happened to set last.
         function note(nm, val, ex, cond, ln, k) {
             nasg++; AN[nasg] = nm; AV[nasg] = val; AE[nasg] = ex; AC[nasg] = cond; AL[nasg] = ln; AK[nasg] = k
+        }
+        # decision: t9-conditional-export-may-be-unset
+        # eval and env -S are not parsed: beside COMPOSE_FILE they note a conditional clear
+        # at word 0. A long --split-string is already an env option this check does not read.
+        function evalorsplit(cnt,   k, t, env) {
+            env = 0
+            for (k = 1; k <= cnt; k++) {
+                t = T[k]; gsub("[\"" q "\\\\]", "", t)
+                if (t == "eval") return 1
+                if (t ~ /(^|\/)env$/) env = 1
+                else if (env && t ~ /^-[A-Za-z0-9]*S/) return 1
+            }
+            return 0
+        }
+        # The joined line outside comments, or a heredoc body that opens on it, names COMPOSE_FILE.
+        function cftouch(i,   p, seg, j) {
+            seg = ""
+            for (p = 1; p <= length(LS[i]); p++) seg = seg (substr(LM[i], p, 1) == "N" ? " " : substr(LS[i], p, 1))
+            if (index(seg, "COMPOSE_FILE")) return 1
+            for (j = LE[i] + 1; j <= NR && M[j] !~ /[^H]/; j++) if (index(L[j], "COMPOSE_FILE")) return 1
+            return 0
         }
         # A command in a pipeline or ended by a lone & runs in a subshell; >& and &> are redirects.
         function subshell(k, cnt,   y) {
@@ -166,12 +193,12 @@
         # to it, and two possible values are not a value (VARSPLIT).
         function varval(nm, ln,   z, poss, np, S) {
             S = sprintf("%c", 1)
-            poss = ""; np = 0; VARHAVE = 0; VARSPLIT = 0; VARIDX = 0; VARUNREAD = 0
+            poss = ""; np = 0; VARHAVE = 0; VARSPLIT = 0; VARIDX = 0; VARUNREAD = ""
             for (z = 1; z <= nasg; z++) {
                 if (AN[z] != nm || own(z)) continue
                 # A call inside a block or function runs after the lines below it too.
-                if (!above(z, ln)) { if (nm == "COMPOSE_FILE" && LDEP[ln]) VARUNREAD = 1; continue }
-                if (nm == "COMPOSE_FILE" && AC[z]) VARUNREAD = 1
+                if (!above(z, ln)) { if (nm == "COMPOSE_FILE" && LDEP[ln] && VARUNREAD == "") VARUNREAD = CFBELOW; continue }
+                if (nm == "COMPOSE_FILE" && AC[z]) VARUNREAD = CFUNREAD
                 if (AE[z] == 2) continue
                 VARHAVE = 1; VARIDX = z
                 if (!AC[z]) { poss = AV[z]; np = 1; continue }
@@ -197,7 +224,7 @@
                 nm = substr(v, RSTART, RLENGTH)
                 gsub(/[${}]/, "", nm)
                 val = varval(nm, CURLN)
-                if (VARUNREAD) { UNREADVAR = nm; return "" }
+                if (VARUNREAD != "") { UNREADWHY = VARUNREAD; return "" }
                 if (VARSPLIT) { SPLITVAR = nm; return "" }
                 if (!VARHAVE) break
                 v = substr(v, 1, RSTART - 1) val substr(v, RSTART + RLENGTH)
@@ -263,10 +290,10 @@
         # A directory the script computes from its own path is this root; one
         # only the environment names is not a directory this check can resolve.
         function addfile(v,   b, d) {
-            SPLITVAR = ""; UNREADVAR = ""
+            SPLITVAR = ""; UNREADWHY = ""
             b = expand(v)
             gsub("[\"" q "]", "", b)
-            if (UNREADVAR != "") { bad(v " (" CFUNREAD ")"); return }
+            if (UNREADWHY != "") { bad(v " (" UNREADWHY ")"); return }
             if (SPLITVAR != "") {
                 bad(v " (" SPLITVAR " takes more than one value above this line)"); return
             }
@@ -293,6 +320,7 @@
             q = sprintf("%c", 39)
             SHUT["fi"] = "if"; SHUT["esac"] = "case"; SHUT["done"] = "loop"; SHUT["}"] = "{"
             CFUNREAD = "COMPOSE_FILE is assigned, exported or cleared other than on a plain top-level line above this call"
+            CFBELOW = "COMPOSE_FILE is assigned, exported or cleared on a line below this call, which runs inside a block or function"
             while (prefile != "" && (getline pl < prefile) > 0)
                 if (split(pl, PF, "\t") >= 5) note(PF[2], PF[3], PF[4], PF[5], PF[1])
             srcln = srcbad; sub(/:.*$/, "", srcln); srcln += 0
@@ -323,6 +351,7 @@
                 if (i <= skipto) continue
                 skipto = LE[i]
                 cnt = tokenize(LS[i], LM[i])
+                if (evalorsplit(cnt) && cftouch(i)) note("COMPOSE_FILE", "", -1, 1, i, 0)
                 head = 1; ex = 0; dx = 0; eo = 0; un = 0; lc = 0
                 for (k = 1; k <= cnt; k++) {
                     t = T[k]
@@ -466,10 +495,10 @@
                         for (z = 1; z <= nsep; z++) addfile(SEP[z])
                     } else if (!named) {
                         vv = varval("COMPOSE_FILE", i)
-                        if (clr) { VARHAVE = 0; VARUNREAD = 0 }
-                        if (VARUNREAD) {
+                        if (clr) { VARHAVE = 0; VARUNREAD = "" }
+                        if (VARUNREAD != "") {
                             origin = "COMPOSE_FILE"
-                            if (!teardown) bad(CFUNREAD)
+                            if (!teardown) bad(VARUNREAD)
                         } else if (VARHAVE && varexp("COMPOSE_FILE", i)) {
                             origin = "COMPOSE_FILE"
                             nsep = split(vv, SEP, ":")
