@@ -58,7 +58,7 @@
                     }
                     if (ns && c == "(") PD[ns]++
                     else if (ns && c == ")") {
-                        # A command starts straight after a case pattern's ), on this line or the next.
+                        # A command starts straight after a case pattern's ).
                         if (CS[ns] && CL[ns "," CS[ns]] == PD[ns]) PATEND = 1
                         else if (PD[ns]) PD[ns]--
                         else { ns--; st = 2 }
@@ -70,11 +70,12 @@
             }
             if (ns) LEXOPEN = OPL[1]
         }
-        # A command can run past its line: a trailing \ or an unclosed ( continues it.
-        function needjoin(s, mk,   j, c, mc, depth, br) {
-            depth = 0; br = 0
+        # A command can run past its line: a trailing \, &&, || or | or an unclosed ( continues it.
+        function needjoin(s, mk,   j, c, mc, depth, br, lj) {
+            depth = 0; br = 0; lj = 0
             for (j = 1; j <= length(s); j++) {
                 mc = substr(mk, j, 1); c = substr(s, j, 1)
+                if (mc != "N" && c !~ /[ \t]/) lj = (mc == "C") ? j : 0
                 if (mc != "C") continue
                 if (c == "$" && substr(s, j + 1, 1) == "{" && substr(mk, j + 1, 1) == "C") { br++; j++; continue }
                 if (br) { if (c == "}") br--; continue }
@@ -82,6 +83,8 @@
                 else if (c == ")" && depth > 0) depth--
             }
             if (depth > 0) return 1
+            if (lj && substr(s, lj - 1, 2) ~ /^(&&|\|&)$/ && substr(s, lj - 2, 1) != "\\") return 1
+            if (lj && substr(s, lj, 1) == "|" && substr(s, lj - 1, 1) != "\\") return 1
             return (substr(s, length(s), 1) == "\\" && substr(mk, length(mk), 1) == "C")
         }
         function tokenize(s, mk,   j, n, c, mc, tok, cnt) {
@@ -104,6 +107,20 @@
         # rather than whatever the file happened to set last.
         function note(nm, val, ex, cond, ln, k) {
             nasg++; AN[nasg] = nm; AV[nasg] = val; AE[nasg] = ex; AC[nasg] = cond; AL[nasg] = ln; AK[nasg] = k
+        }
+        # A command in a pipeline or ended by a lone & runs in a subshell; >& and &> are redirects.
+        function subshell(k, cnt,   y) {
+            for (y = k - 1; y >= 1 && T[y] !~ /^([;(){}]|then|do|else|elif)$/; y--) {
+                if (T[y] == "|") return (T[y - 1] != "|")
+                if (T[y] == "&" && T[y - 1] == "|") return 1
+                if (T[y] == "&" && T[y - 1] !~ /^[<>]$/) break
+            }
+            for (y = k + 1; y <= cnt && T[y] !~ /^[;(){}]$/; y++) {
+                if (T[y] == "|") return (T[y + 1] != "|")
+                if (T[y] == "&" && T[y + 1] == "&") return 0
+                if (T[y] == "&" && T[y - 1] !~ /^[<>]$/ && T[y + 1] != ">") return 1
+            }
+            return 0
         }
         # Above the call: an earlier line, or this line before the call's word (CURK).
         function above(z, ln) { return (AL[z] < ln || (AL[z] == ln && AK[z] < CURK)) }
@@ -242,6 +259,7 @@
             for (i = 1; i <= NR; i++) {
                 s = L[i]; mk = M[i]; j = i
                 while (j < NR && needjoin(s, mk)) {
+                    while (substr(mk, length(mk), 1) == "N") { s = substr(s, 1, length(s) - 1); mk = substr(mk, 1, length(mk) - 1) }
                     # The \ that joined the lines is not a token of the command.
                     if (substr(s, length(s), 1) == "\\" && substr(mk, length(mk), 1) == "C") {
                         s = substr(s, 1, length(s) - 1); mk = substr(mk, 1, length(mk) - 1)
@@ -259,22 +277,25 @@
                 if (i <= skipto) { LDEP[i] = LDEP[jh]; continue }
                 jh = i; skipto = LE[i]
                 cnt = tokenize(LS[i], LM[i])
-                head = 1; ex = 0; dx = 0; un = 0; lc = 0; dmax = dep; pd = 0
+                head = 1; ex = 0; dx = 0; eo = 0; un = 0; lc = 0; dmax = dep; pd = 0
                 for (k = 1; k <= cnt; k++) {
                     t = T[k]
                     if (t == "(") pd++
                     else if (t == ")" && pd) pd--
-                    if (t ~ /^(if|case|for|while|until|\{)$/) { dep++; if (dep > dmax) dmax = dep }
-                    else if (t ~ /^(fi|esac|done|\})$/) { if (dep) dep-- }
+                    # A function body or { } group runs as written; only a branch or loop may not.
+                    if (t ~ /^(if|case|for|while|until|\{)$/) { DS[++dep] = (t != "{"); cdep += DS[dep]; if (dep > dmax) dmax = dep }
+                    else if (t ~ /^(fi|esac|done|\})$/) { if (dep) { cdep -= DS[dep]; dep-- } }
                     if (t == ";") lc = 0
                     else if ((t == "&" && T[k + 1] == "&") || (t == "|" && T[k + 1] == "|")) lc = 1
-                    cond = (dep > 0 || lc) ? 1 : 0
-                    if (head && t ~ /^(export|declare|typeset|local)$/) { ex = 1; dx = (t == "export"); head = 0; continue }
-                    if (ex && t ~ /^[-+][A-Za-z]+$/) {
+                    cond = (cdep > 0 || lc) ? 1 : 0
+                    if (head && t ~ /^(export|declare|typeset|local|readonly)$/) { ex = 1; dx = (t == "export"); eo = 0; head = 0; continue }
+                    if (ex && !eo && t == "--") { eo = 1; continue }
+                    if (ex && !eo && t ~ /^[-+][A-Za-z]+$/) {
                         if (t ~ /^-[A-Za-z]*x/) dx = 1
                         else if (t ~ /^-[A-Za-z]*n/ || t ~ /^\+[A-Za-z]*x/) dx = -1
                         continue
                     }
+                    if (ex && dx < 0 && t ~ /^[A-Za-z_][A-Za-z0-9_]*$/) { note(t, "", -1, cond, i, k); continue }
                     if (head && t == "unset") { un = 1; head = 0; continue }
                     if (un && t !~ /^[;()&|{}<>]$/) {
                         if (t ~ /^-[A-Za-z]*f/) un = 0
@@ -290,7 +311,7 @@
                         if (!ex && (z > cnt || T[z] ~ /^[;()&|{}<>]$/)) e = 0
                         note(nm, vv, e, cond, i, k)
                         # Held only by one command or one ( ): after it, unset is as possible.
-                        if (pd || (!ex && z <= cnt && T[z] !~ /^[;()&|{}<>]$/)) note(nm, "", e, 1, i, k)
+                        if (pd || (!ex && z <= cnt && T[z] !~ /^[;()&|{}<>]$/) || subshell(k, cnt)) note(nm, "", e, 1, i, k)
                         head = 0; continue
                     }
                     ex = 0; un = 0
@@ -381,11 +402,16 @@
                         if (T[z] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
                             if (!cfh && T[z] ~ /^COMPOSE_FILE=/) { cfp = T[z]; sub(/^[^=]*=/, "", cfp); gsub("[\"" q "]", "", cfp); cfh = 1 }
                         } else if (T[z] == "env") {
-                            for (y = z + 1; y < k && T[y] !~ /^[A-Za-z_][A-Za-z0-9_]*=/; y++)
-                                if (T[y] ~ /^(-i|--ignore-environment|-|-uCOMPOSE_FILE|--unset=COMPOSE_FILE)$/ ||
-                                    (T[y] ~ /^(-u|--unset)$/ && T[y + 1] == "COMPOSE_FILE")) clr = 1
+                            for (y = z + 1; y < k && T[y] !~ /^[A-Za-z_][A-Za-z0-9_]*=/; y++) {
+                                ty = T[y]; gsub("[\"" q "]", "", ty); tn = T[y + 1]; gsub("[\"" q "]", "", tn)
+                                # A short cluster such as -iv clears; -u, -C or -S takes the rest, or the next word.
+                                eu = ""
+                                if (ty ~ /^-[^-]/) { eu = substr(ty, 2); if (match(eu, /[uCS]/)) eu = substr(eu, 1, RSTART - 1) "\t" substr(eu, RSTART) }
+                                if (ty ~ /^(--ignore-environment|-|--unset=COMPOSE_FILE)$/ || eu ~ /^[^\t]*i/ ||
+                                    eu ~ /\tuCOMPOSE_FILE$/ || ((eu ~ /\tu$/ || ty == "--unset") && tn == "COMPOSE_FILE")) clr = 1
+                            }
                             break
-                        } else if (T[z] !~ /^-/ && T[z - 1] !~ /^(-u|--unset)$/) break
+                        } else if (T[z] !~ ("^[\"" q "]?-") && T[z - 1] !~ ("^[\"" q "]?(-[A-Za-z0-9]*[uCS]|--unset|--chdir|--split-string)[\"" q "]?$")) break
                     }
                     if (!named && cfh) {
                         origin = "COMPOSE_FILE"

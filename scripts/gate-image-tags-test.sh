@@ -1767,7 +1767,7 @@ for awkname in read-images read-gate-sets compose-name deploy-lib-reads-only \
     done
 done
 
-# --- 108-112. card 1256: shapes the line reader misread after ES #100 ---------------
+# --- 108-119. card 1256: shapes the line reader misread after ES #100 ---------------
 # $1 case, $2 project, $3 the e2e.sh text, $4 unread|prod|gate, $5 the call's line
 shape_case() {
     service "$2" docker-compose.yml 'x/app:latest' build
@@ -1835,7 +1835,7 @@ docker compose up -d --build" prod 3
 f() {
   local COMPOSE_FILE=docker-compose.yml
   docker compose up -d --build
-}" unread 4
+}" prod 4
 
     # 110: pv's v8_multiline_case_call, a case nested straight after a pattern's ) in "$( )".
     shape_case 110 v8case 'out="$(
@@ -1870,6 +1870,102 @@ docker compose up -d --build" prod 2
     shape_case 112 asgonlyq "${CF_GATE} OUT=\"\$(docker compose config -q)\"
 docker compose up -d --build" prod 2
     shape_case 112 asgexport "export ${CF_GATE} OUT=\$(docker compose config -q)
+docker compose up -d --build" gate 2
+
+    # 113: a line ending in &&, || or | runs on into the next, so the export there is behind it.
+    shape_case 113 andnl "[ -n \"\${CI:-}\" ] &&
+  export ${CF_GATE}
+docker compose up -d --build" unread 3
+    shape_case 113 ornl "[ -z \"\${CI:-}\" ] ||
+  export ${CF_GATE}
+docker compose up -d --build" unread 3
+    shape_case 113 andnlor "test -n \"\${CI:-}\" &&
+export ${CF_GATE} || true
+docker compose up -d --build" unread 3
+    shape_case 113 andnote "[ -n \"\${CI:-}\" ] && # only in CI
+  export ${CF_GATE}
+docker compose up -d --build" unread 3
+    shape_case 113 pipenl "echo hi |
+  export ${CF_GATE}
+docker compose up -d --build" unread 3
+    shape_case 113 andnlok "export ${CF_GATE}
+[ -n \"\${CI:-}\" ] &&
+  echo ci
+docker compose up -d --build" gate 4
+
+    # 114: a bare export -n NAME, declare +x NAME or typeset +x NAME drops the export.
+    shape_case 114 exportnbare "export ${CF_GATE}
+export -n COMPOSE_FILE
+docker compose up -d --build" prod 3
+    shape_case 114 declplusxbare "export ${CF_GATE}
+declare +x COMPOSE_FILE
+docker compose up -d --build" prod 3
+    shape_case 114 typesetplusxbare "export ${CF_GATE}
+typeset +x OTHER COMPOSE_FILE
+docker compose up -d --build" prod 3
+    shape_case 114 exportnother "export ${CF_GATE}
+export -n OTHER
+docker compose up -d --build" gate 3
+
+    # 115: -- ends the options, and the assignment after it is still read.
+    shape_case 115 exportdd "export ${CF_GATE}
+export -- COMPOSE_FILE=docker-compose.yml
+docker compose up -d --build" prod 3
+    shape_case 115 declxdd "export ${CF_GATE}
+declare -x -- COMPOSE_FILE=docker-compose.yml
+docker compose up -d --build" prod 3
+    shape_case 115 unsetdd "export ${CF_GATE}
+unset -- COMPOSE_FILE
+docker compose up -d --build" prod 3
+    shape_case 115 exportddok "export COMPOSE_FILE=docker-compose.yml
+export -- ${CF_GATE}
+docker compose up -d --build" gate 3
+
+    # 116: readonly assigns, and keeps an earlier export.
+    shape_case 116 readonly "export ${CF_GATE}
+readonly COMPOSE_FILE=docker-compose.yml
+docker compose up -d --build" prod 3
+    shape_case 116 readonlyok "export COMPOSE_FILE=docker-compose.yml
+readonly ${CF_GATE}
+docker compose up -d --build" gate 3
+
+    # 117: env reads a short option cluster; one holding i clears, one ending in u unsets the next word.
+    shape_case 117 enviv "export ${CF_GATE}
+env -iv docker compose up -d --build" prod 2
+    shape_case 117 envvi "export ${CF_GATE}
+env -vi docker compose up -d --build" prod 2
+    shape_case 117 env0i "export ${CF_GATE}
+env -0i docker compose up -d --build" prod 2
+    shape_case 117 envquoted "export ${CF_GATE}
+env \"-i\" docker compose up -d --build" prod 2
+    shape_case 117 envuquoted "export ${CF_GATE}
+env \"-u\" \"COMPOSE_FILE\" docker compose up -d --build" prod 2
+    shape_case 117 envvu "export ${CF_GATE}
+env -vu COMPOSE_FILE docker compose up -d --build" prod 2
+    shape_case 117 envv "export ${CF_GATE}
+env -v -u OTHER docker compose up -d --build" gate 2
+
+    # 118: a function body or { } group runs as written, while a branch inside it may not.
+    shape_case 118 mainfn "main() {
+  export ${CF_GATE}
+  docker compose up -d --build
+}
+main \"\$@\"" gate 3
+    shape_case 118 bracegroup "{ export ${CF_GATE}; }
+docker compose up -d --build" gate 2
+    shape_case 118 fnbranch "f() {
+  if [ -n \"\${CI:-}\" ]; then export ${CF_GATE}; fi
+  docker compose up -d --build
+}" unread 3
+
+    # 119: an export in a pipeline or before a lone & runs in a subshell and does not last.
+    shape_case 119 pipeexport "echo hi | export ${CF_GATE}
+docker compose up -d --build" unread 2
+    shape_case 119 exportpipe "export ${CF_GATE} | cat
+docker compose up -d --build" unread 2
+    shape_case 119 exportbg "export ${CF_GATE} &
+docker compose up -d --build" unread 2
+    shape_case 119 exportredir "export ${CF_GATE} 2>&1 &>out.log
 docker compose up -d --build" gate 2
 }
 

@@ -1,11 +1,14 @@
 # Changelog
 
-## 2026-12-12 — gate-image-tags reads six shell shapes it misread after #100 (the standard and the deploy lib are unchanged; VERSION is not bumped)
-**Card 1256** (personal-vps's #100 reviews). An export behind `if`, `&&`, `||` or in a function, with nothing set
-above it, was read as always set; it now leaves "unset" possible, so a build below it is refused as unread
-(case 108). `unset`, `env -u`/`-i`, `env NAME=value`, `declare`/`typeset`, `local` and `export -n` are read
-(case 109). A
-`case` straight after a case pattern's `)` inside `"$( … )"` now counts, so a nested case spread over lines no
+## 2026-12-12 — gate-image-tags reads the shell shapes it misread after #100 (the standard and the deploy lib are unchanged; VERSION is not bumped)
+**Card 1256** (personal-vps's #100 reviews). An export behind `if`, `case`, a loop, `&&` or `||`, with nothing
+set above it, was read as always set; it now leaves "unset" possible, so a build below it is refused as unread
+(case 108). A line ending in `&&`, `||` or `|` runs on into the next line, so an export there is behind it too
+(case 113). An export in a function body or a `{ }` group runs as written and still counts as set (case 118),
+while one in a pipeline or before a lone `&` runs in a subshell and leaves "unset" possible (case 119).
+`unset`, `env -u`/`-i` (also inside a short option cluster such as `-iv` or `-vu NAME`), `env NAME=value`,
+`declare`/`typeset`/`local`/`readonly`, and `export -n` or `declare +x` with or without a value are read, with
+`--` ending the options (cases 109, 114-117). A `case` straight after a case pattern's `)` inside `"$( … )"` now counts, so a nested case spread over lines no
 longer closes the string early and hides the call after it (case 110, pv's v8_multiline_case_call). An
 assignment later on the call's own line no longer counts for it (case 111), and an assignment-only line such as
 `X=a OUT=$(docker compose …)` no longer exports `X` to the call inside (case 112). Each production-tag case has
