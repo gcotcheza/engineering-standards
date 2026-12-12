@@ -103,6 +103,41 @@
             if (tok != "") T[++cnt] = tok
             return cnt
         }
+        # decision: t9-conditional-export-may-be-unset
+        # A keyword opens or closes a block only where a command starts.
+        function blocks(   i, k, cnt, t, sd, cp, was, prev, f, STK, FNS, pf, y) {
+            sd = 0; prev = 0; pf = ""
+            for (i = 1; i <= NR; i++) {
+                cnt = tokenize(L[i], M[i])
+                LDEP[i] = sd
+                for (y = sd; y >= 1 && INFN[i] == ""; y--) if (STK[y] == "{") INFN[i] = FNS[y]
+                if (!cnt) continue
+                f = match(L[i], /[^ \t]/)
+                TOPL[i] = (!sd && !prev && substr(M[i], f, 1) == "C" && !needjoin(L[i], M[i]))
+                PLAINCF[i] = TOPL[i] && ((cnt == 1 && T[1] ~ /^COMPOSE_FILE=/) ||
+                    (cnt == 2 && T[1] == "export" && T[2] ~ /^COMPOSE_FILE(=|$)/))
+                cp = 1
+                for (k = 1; k <= cnt; k++) {
+                    t = T[k]; was = cp; cp = 0
+                    if (t == "(") { STK[++sd] = "("; cp = 1 }
+                    else if (t == ")") { if (sd && STK[sd] == "(") { sd--; cp = (T[k - 1] == "(") } else cp = (sd && STK[sd] == "case") }
+                    else if (t ~ /^[;&|]$/) cp = 1
+                    else if (t == "{" && (was || T[k - 2] ~ /^(function|coproc)$/)) {
+                        STK[++sd] = "{"; cp = 1
+                        FNS[sd] = (k == 1) ? pf : (T[k - 1] == ")" && T[k - 2] == "(") ? T[k - 3] : (T[k - 2] == "function") ? T[k - 1] : ""
+                    }
+                    else if (was && t ~ /^(if|while|until)$/) { STK[++sd] = (t == "if") ? "if" : "loop"; cp = 1 }
+                    else if (was && t ~ /^(for|select)$/) STK[++sd] = "loop"
+                    else if (was && t == "case") STK[++sd] = "case"
+                    else if (was && t ~ /^(fi|esac|done|\})$/) { if (sd && STK[sd] == SHUT[t]) sd-- }
+                    else if (was && t ~ /^(then|do|else|elif|!|time|coproc)$/) cp = 1
+                    if (sd > LDEP[i]) LDEP[i] = sd
+                    TD[i, k] = sd
+                }
+                prev = needjoin(L[i], M[i])
+                pf = (cnt >= 3 && T[cnt] == ")" && T[cnt - 1] == "(") ? T[cnt - 2] : ""
+            }
+        }
         # Every assignment in file order, so a call reads what was set above it
         # rather than whatever the file happened to set last.
         function note(nm, val, ex, cond, ln, k) {
@@ -124,14 +159,20 @@
         }
         # Above the call: an earlier line, or this line before the call's word (CURK).
         function above(z, ln) { return (AL[z] < ln || (AL[z] == ln && AK[z] < CURK)) }
+        # The call's own prefix words (CALLPFX up to CURK) are its environment, not the shell's.
+        function own(z) { return (AL[z] == CURLN && AK[z] >= CALLPFX && AK[z] < CURK) }
         # The value a call reads: the assignments above it, in order. An
         # unconditional one replaces what is possible, one inside a branch adds
         # to it, and two possible values are not a value (VARSPLIT).
         function varval(nm, ln,   z, poss, np, S) {
             S = sprintf("%c", 1)
-            poss = ""; np = 0; VARHAVE = 0; VARSPLIT = 0; VARIDX = 0
+            poss = ""; np = 0; VARHAVE = 0; VARSPLIT = 0; VARIDX = 0; VARUNREAD = 0
             for (z = 1; z <= nasg; z++) {
-                if (!above(z, ln) || AN[z] != nm) continue
+                if (AN[z] != nm || own(z)) continue
+                # A call inside a block or function runs after the lines below it too.
+                if (!above(z, ln)) { if (nm == "COMPOSE_FILE" && LDEP[ln]) VARUNREAD = 1; continue }
+                if (nm == "COMPOSE_FILE" && AC[z]) VARUNREAD = 1
+                if (AE[z] == 2) continue
                 VARHAVE = 1; VARIDX = z
                 if (!AC[z]) { poss = AV[z]; np = 1; continue }
                 # Nothing set above a branch: unset stays possible beside it.
@@ -144,7 +185,7 @@
         function varexp(nm, ln,   z, e) {
             e = 0
             for (z = 1; z <= nasg; z++) {
-                if (!above(z, ln) || AN[z] != nm) continue
+                if (!above(z, ln) || AN[z] != nm || own(z)) continue
                 if (AE[z] > 0) e = 1
                 else if (AE[z] < 0 && !AC[z]) e = 0
             }
@@ -156,6 +197,7 @@
                 nm = substr(v, RSTART, RLENGTH)
                 gsub(/[${}]/, "", nm)
                 val = varval(nm, CURLN)
+                if (VARUNREAD) { UNREADVAR = nm; return "" }
                 if (VARSPLIT) { SPLITVAR = nm; return "" }
                 if (!VARHAVE) break
                 v = substr(v, 1, RSTART - 1) val substr(v, RSTART + RLENGTH)
@@ -221,9 +263,10 @@
         # A directory the script computes from its own path is this root; one
         # only the environment names is not a directory this check can resolve.
         function addfile(v,   b, d) {
-            SPLITVAR = ""
+            SPLITVAR = ""; UNREADVAR = ""
             b = expand(v)
             gsub("[\"" q "]", "", b)
+            if (UNREADVAR != "") { bad(v " (" CFUNREAD ")"); return }
             if (SPLITVAR != "") {
                 bad(v " (" SPLITVAR " takes more than one value above this line)"); return
             }
@@ -248,6 +291,8 @@
         }
         BEGIN {
             q = sprintf("%c", 39)
+            SHUT["fi"] = "if"; SHUT["esac"] = "case"; SHUT["done"] = "loop"; SHUT["}"] = "{"
+            CFUNREAD = "COMPOSE_FILE is assigned, exported or cleared other than on a plain top-level line above this call"
             while (prefile != "" && (getline pl < prefile) > 0)
                 if (split(pl, PF, "\t") >= 5) note(PF[2], PF[3], PF[4], PF[5], PF[1])
             srcln = srcbad; sub(/:.*$/, "", srcln); srcln += 0
@@ -256,6 +301,7 @@
         { sub(/\r$/, ""); L[NR] = $0 }
         END {
             lex()
+            blocks()
             for (i = 1; i <= NR; i++) {
                 s = L[i]; mk = M[i]; j = i
                 while (j < NR && needjoin(s, mk)) {
@@ -271,23 +317,21 @@
                 }
                 LS[i] = s; LM[i] = mk; LE[i] = j
             }
-            dep = 0; skipto = 0
+            skipto = 0
             for (i = 1; i <= NR; i++) {
                 # A line a join already read is read there, inside its ( ), not again.
-                if (i <= skipto) { LDEP[i] = LDEP[jh]; continue }
-                jh = i; skipto = LE[i]
+                if (i <= skipto) continue
+                skipto = LE[i]
                 cnt = tokenize(LS[i], LM[i])
-                head = 1; ex = 0; dx = 0; eo = 0; un = 0; lc = 0; dmax = dep; pd = 0
+                head = 1; ex = 0; dx = 0; eo = 0; un = 0; lc = 0
                 for (k = 1; k <= cnt; k++) {
                     t = T[k]
-                    if (t == "(") pd++
-                    else if (t == ")" && pd) pd--
-                    # A function body or { } group runs as written; only a branch or loop may not.
-                    if (t ~ /^(if|case|for|while|until|\{)$/) { DS[++dep] = (t != "{"); cdep += DS[dep]; if (dep > dmax) dmax = dep }
-                    else if (t ~ /^(fi|esac|done|\})$/) { if (dep) { cdep -= DS[dep]; dep-- } }
                     if (t == ";") lc = 0
                     else if ((t == "&" && T[k + 1] == "&") || (t == "|" && T[k + 1] == "|")) lc = 1
-                    cond = (cdep > 0 || lc) ? 1 : 0
+                    cond = (!TOPL[i] || TD[i, k] || lc || subshell(k, cnt)) ? 1 : 0
+                    tq = t; gsub("[\"" q "]", "", tq)
+                    if (!PLAINCF[i] && (tq ~ /^([A-Za-z_][A-Za-z0-9_]*=|-[A-Za-z]*u|--unset=)?COMPOSE_FILE(\[.*\])?((\+|:)?=.*)?$/ ||
+                        tq ~ /\$\{COMPOSE_FILE:?=/)) note("COMPOSE_FILE", "", -1, 1, i, k)
                     if (head && t ~ /^(export|declare|typeset|local|readonly)$/) { ex = 1; dx = (t == "export"); eo = 0; head = 0; continue }
                     if (ex && !eo && t == "--") { eo = 1; continue }
                     if (ex && !eo && t ~ /^[-+][A-Za-z]+$/) {
@@ -309,15 +353,14 @@
                         for (z = k + 1; z <= cnt && T[z] ~ /^[A-Za-z_][A-Za-z0-9_]*=/; z++) ;
                         # Only a command after the assignments takes them as its environment.
                         if (!ex && (z > cnt || T[z] ~ /^[;()&|{}<>]$/)) e = 0
-                        note(nm, vv, e, cond, i, k)
-                        # Held only by one command or one ( ): after it, unset is as possible.
-                        if (pd || (!ex && z <= cnt && T[z] !~ /^[;()&|{}<>]$/) || subshell(k, cnt)) note(nm, "", e, 1, i, k)
+                        # Held only by one command: after it, unset is as possible.
+                        note(nm, vv, e, (cond || (!ex && z <= cnt && T[z] !~ /^[;()&|{}<>]$/)) ? 1 : 0, i, k)
                         head = 0; continue
                     }
+                    if (ex && dx > 0 && t ~ /^[A-Za-z_][A-Za-z0-9_]*$/) { note(t, "", 2, cond, i, k); continue }
                     ex = 0; un = 0
                     head = (t ~ /^[;()&|{}<>]$/ || t ~ /^(then|else|elif|do)$/) ? 1 : 0
                 }
-                LDEP[i] = dmax
             }
             if (emit == "assign") {
                 for (z = 1; z <= nasg; z++)
@@ -328,7 +371,7 @@
                 CURLN = i
                 cnt = tokenize(LS[i], LM[i])
                 for (k = 1; k <= cnt; k++) {
-                    start = 0; wrap = ""; CURK = k
+                    start = 0; wrap = ""; CURK = k; CALLPFX = k
                     if (T[k] == "docker" && T[k + 1] == "build") pullnote(k + 2, cnt)
                     else if (T[k] == "docker" && T[k + 1] == "buildx" && T[k + 2] == "build") pullnote(k + 3, cnt)
                     if (T[k] == "docker" && T[k + 1] == "compose") start = k + 2
@@ -346,6 +389,25 @@
                                    T[k - 1] ~ /^(then|else|elif|do)$/)) { start = k + 1; wrap = nm }
                     }
                     if (!start) continue
+                    cfh = 0; clr = 0; envodd = ""
+                    # The rightmost prefix wins; `env -i` or `env -u COMPOSE_FILE` before the call drops it.
+                    for (z = k - 1; z >= 1; z--) {
+                        if (T[z] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
+                            if (!cfh && T[z] ~ /^COMPOSE_FILE=/) { cfp = T[z]; sub(/^[^=]*=/, "", cfp); gsub("[\"" q "]", "", cfp); cfh = 1 }
+                        } else if (T[z] == "env") {
+                            for (y = z + 1; y < k && T[y] !~ /^[A-Za-z_][A-Za-z0-9_]*=/; y++) {
+                                ty = T[y]; gsub("[\"" q "]", "", ty); tn = T[y + 1]; gsub("[\"" q "]", "", tn)
+                                if (ty ~ /^--./ && ty !~ /^--(ignore-environment|unset(=[A-Za-z_][A-Za-z0-9_]*)?)$/ && envodd == "") envodd = ty
+                                # A short cluster such as -iv clears; -u, -C or -S takes the rest, or the next word.
+                                eu = ""
+                                if (ty ~ /^-[^-]/) { eu = substr(ty, 2); if (match(eu, /[uCS]/)) eu = substr(eu, 1, RSTART - 1) "\t" substr(eu, RSTART) }
+                                if (ty ~ /^(--ignore-environment|-|--unset=COMPOSE_FILE)$/ || eu ~ /^[^\t]*i/ ||
+                                    eu ~ /\tuCOMPOSE_FILE$/ || ((eu ~ /\tu$/ || ty == "--unset") && tn == "COMPOSE_FILE")) clr = 1
+                            }
+                            break
+                        } else if (T[z] !~ ("^[\"" q "]?-") && T[z - 1] !~ ("^[\"" q "]?(-[A-Za-z0-9]*[uCS]|--unset|--chdir|--split-string)[\"" q "]?$")) break
+                    }
+                    CALLPFX = z + (z >= 1 && T[z] != "env")
                     FSET = ""; BAD = ""; subc = ""; named = 0; defline = 0
                     if (wrap != "") {
                         if (WRAPSPLIT) { bad(wrap " (more than one file set is possible above this line)"); named = 1 }
@@ -384,6 +446,7 @@
                         if (T[1] ~ /^[A-Za-z_][A-Za-z0-9_]*=$/ && T[2] == "(") { nm = T[1]; sub(/=$/, "", nm) }
                         else if (T[1] ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && T[2] == "(" && T[3] == ")") nm = T[1]
                         else if (T[1] == "function" && T[2] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) nm = T[2]
+                        else if (INFN[i] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) nm = INFN[i]
                         if (nm != "") {
                             nwrap++; WDN[nwrap] = nm; WDL[nwrap] = i; WDC[nwrap] = (LDEP[i] > 0) ? 1 : 0
                             WDF[nwrap] = FSET; WDB[nwrap] = BAD; WDNM[nwrap] = named
@@ -396,38 +459,21 @@
                                     "pause|unpause|events|wait|cp|convert|push|pull|-)$")
                     teardown = (idle && subc != "-")
                     origin = (named ? "-f" : "")
-                    cfh = 0; clr = 0
-                    # The rightmost prefix wins; `env -i` or `env -u COMPOSE_FILE` before the call drops it.
-                    for (z = k - 1; z >= 1; z--) {
-                        if (T[z] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
-                            if (!cfh && T[z] ~ /^COMPOSE_FILE=/) { cfp = T[z]; sub(/^[^=]*=/, "", cfp); gsub("[\"" q "]", "", cfp); cfh = 1 }
-                        } else if (T[z] == "env") {
-                            for (y = z + 1; y < k && T[y] !~ /^[A-Za-z_][A-Za-z0-9_]*=/; y++) {
-                                ty = T[y]; gsub("[\"" q "]", "", ty); tn = T[y + 1]; gsub("[\"" q "]", "", tn)
-                                # A short cluster such as -iv clears; -u, -C or -S takes the rest, or the next word.
-                                eu = ""
-                                if (ty ~ /^-[^-]/) { eu = substr(ty, 2); if (match(eu, /[uCS]/)) eu = substr(eu, 1, RSTART - 1) "\t" substr(eu, RSTART) }
-                                if (ty ~ /^(--ignore-environment|-|--unset=COMPOSE_FILE)$/ || eu ~ /^[^\t]*i/ ||
-                                    eu ~ /\tuCOMPOSE_FILE$/ || ((eu ~ /\tu$/ || ty == "--unset") && tn == "COMPOSE_FILE")) clr = 1
-                            }
-                            break
-                        } else if (T[z] !~ ("^[\"" q "]?-") && T[z - 1] !~ ("^[\"" q "]?(-[A-Za-z0-9]*[uCS]|--unset|--chdir|--split-string)[\"" q "]?$")) break
-                    }
+                    if (envodd != "" && !teardown) bad("env " envodd " (an env option this check does not read)")
                     if (!named && cfh) {
                         origin = "COMPOSE_FILE"
                         nsep = split(cfp, SEP, ":")
                         for (z = 1; z <= nsep; z++) addfile(SEP[z])
                     } else if (!named) {
                         vv = varval("COMPOSE_FILE", i)
-                        if (clr) VARHAVE = 0
-                        if (VARHAVE && varexp("COMPOSE_FILE", i)) {
+                        if (clr) { VARHAVE = 0; VARUNREAD = 0 }
+                        if (VARUNREAD) {
                             origin = "COMPOSE_FILE"
-                            if (VARSPLIT) {
-                                if (!teardown) bad("COMPOSE_FILE (more than one value is set above this line)")
-                            } else {
-                                nsep = split(vv, SEP, ":")
-                                for (z = 1; z <= nsep; z++) addfile(SEP[z])
-                            }
+                            if (!teardown) bad(CFUNREAD)
+                        } else if (VARHAVE && varexp("COMPOSE_FILE", i)) {
+                            origin = "COMPOSE_FILE"
+                            nsep = split(vv, SEP, ":")
+                            for (z = 1; z <= nsep; z++) addfile(SEP[z])
                         } else if (srcln && srcln < i) {
                             origin = "sourced"
                             if (!teardown) bad("COMPOSE_FILE, which " srcpath " (sourced at line " srcln ") may set")

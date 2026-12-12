@@ -1,18 +1,19 @@
 # Changelog
 
-## 2026-12-12 — gate-image-tags reads the shell shapes it misread after #100 (the standard and the deploy lib are unchanged; VERSION is not bumped)
-**Card 1256** (personal-vps's #100 reviews). An export behind `if`, `case`, a loop, `&&` or `||`, with nothing
-set above it, was read as always set; it now leaves "unset" possible, so a build below it is refused as unread
-(case 108). A line ending in `&&`, `||` or `|` runs on into the next line, so an export there is behind it too
-(case 113). An export in a function body or a `{ }` group runs as written and still counts as set (case 118),
-while one in a pipeline or before a lone `&` runs in a subshell and leaves "unset" possible (case 119).
-`unset`, `env -u`/`-i` (also inside a short option cluster such as `-iv` or `-vu NAME`), `env NAME=value`,
-`declare`/`typeset`/`local`/`readonly`, and `export -n` or `declare +x` with or without a value are read, with
-`--` ending the options (cases 109, 114-117). A `case` straight after a case pattern's `)` inside `"$( … )"` now counts, so a nested case spread over lines no
-longer closes the string early and hides the call after it (case 110, pv's v8_multiline_case_call). An
-assignment later on the call's own line no longer counts for it (case 111), and an assignment-only line such as
-`X=a OUT=$(docker compose …)` no longer exports `X` to the call inside (case 112). Each production-tag case has
-a gate-tag twin that passes. Decision: `t9-conditional-export-may-be-unset`.
+## 2026-12-12 — gate-image-tags counts COMPOSE_FILE only from a plain top-level line (the standard and the deploy lib are unchanged; VERSION is not bumped)
+**Card 1256** (personal-vps's #100 reviews, ruled by the advisor and personal-vps). `COMPOSE_FILE` counts as set
+for a compose call only when a plain top-level line above it assigns it: `COMPOSE_FILE=v`, `export COMPOSE_FILE=v`
+(quoted or not; orbit's line is case 121), or `COMPOSE_FILE=v` followed by a top-level `export COMPOSE_FILE`
+(cases 120-122). Any other line that assigns, exports, unsets or declares it above the call (inside a function,
+`{ }`, `( )`, if, case or loop, in a pipeline or background job, joined to another line, behind `&&` or `||`, or
+sharing its line) makes the call unread, and an unread build is refused (cases 108-109, 112-119, 124-137,
+including K-main-function and K2-brace-group, which counted as set before). A call inside a function or block
+is also refused by such a line below it (case 138). Block keywords count only where a command starts, so
+`echo done` opens nothing (cases 123, 136). An env long option other than `--ignore-environment`, `--unset` or
+`--` makes the call unread (cases 126, 130). A compose call with no subcommand in a multi-line function is a
+wrapper judged where it is used (case 141; pv's app gate shapes are cases 139-141). A `case` straight after a
+case pattern's `)` inside `"$( … )"` now counts (case 110, pv's v8_multiline_case_call), and an assignment later
+on the call's own line no longer counts for it (case 111). Decision: `t9-conditional-export-may-be-unset`.
 
 ## 2026-12-04 — W11: held items are repeated only in replies to Ghie (VERSION 2026-12-04)
 **Card 1678** (Ghie, 2026-12-04, relayed by the advisor). W11's check told a holding session to open every

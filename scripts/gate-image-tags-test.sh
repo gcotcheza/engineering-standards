@@ -22,6 +22,7 @@ equals() { if [ "$2" = "$3" ]; then pass "$1 is [$3]"; else fail "$1 is [$2], ex
 # decision: grep-q-reads-a-here-string-not-a-pipe
 matches() { if grep -qE "$3" <<<"$2"; then pass "$1"; else fail "$1 — [$2] does not match /$3/"; fi; }
 lacks()   { if grep -qE "$3" <<<"$2"; then fail "$1 — [$2] matches /$3/"; else pass "$1"; fi; }
+CF_UNREAD='COMPOSE_FILE is assigned, exported or cleared other than on a plain top-level line above this call'
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -755,7 +756,7 @@ run srclit
 lacks   'case 48c: a literal teardown is not an unread call' "${OUT}" 'unread -f values'
 lacks   'case 48c: nor a line that yielded no call' "${OUT}" 'e2e\.sh:2'
 
-# --- 48d. COMPOSE_FILE given two values: a teardown is let through, up is not ---
+# --- 48d. COMPOSE_FILE set inside an if: a teardown is let through, up is not ---
 for sub in down up; do
     service "cfsplit${sub}" docker-compose.yml 'x/app:latest' build
     # shellcheck disable=SC2016  # the fixture is a script, not this one's expansion
@@ -764,10 +765,10 @@ if [ -n "${CI:-}" ]; then export COMPOSE_FILE=docker-compose.ci.yml; fi
 docker compose '"${sub}"
 done
 run cfsplitdown
-lacks   'case 48d: a teardown under a two-valued COMPOSE_FILE is not unread' "${OUT}" 'more than one value'
+lacks   'case 48d: a teardown under a COMPOSE_FILE set inside an if is not unread' "${OUT}" 'unread -f values'
 run cfsplitup
-matches 'case 48d: an up under a two-valued COMPOSE_FILE is still unread' "${OUT}" \
-    'unread -f values: +COMPOSE_FILE \(more than one value is set above this line\) in scripts/e2e\.sh:3$'
+matches 'case 48d: an up under a COMPOSE_FILE set inside an if is still unread' "${OUT}" \
+    "unread -f values: +${CF_UNREAD} in scripts/e2e\\.sh:3\$"
 equals  'case 48d: up exit code' "${RC}" 1
 
 # --- 48e. the array teardown inside x="$( … )", Fineprint's e2e.sh:427 -> read --
@@ -818,7 +819,7 @@ scoped() {
 docker compose up -d --build"
     run "$1"
     matches "case 48h: $1 leaves unset as possible, so the build is unread" "${OUT}" \
-        'unread -f values: +COMPOSE_FILE \(more than one value is set above this line\) in scripts/e2e\.sh:2$'
+        "unread -f values: +${CF_UNREAD} in scripts/e2e\\.sh:2\$"
     equals  "case 48h: $1 exit code" "${RC}" 1
 }
 # shellcheck disable=SC2016  # the fixtures are scripts, not this one's expansion
@@ -842,7 +843,7 @@ $3
 docker compose up -d --build"
     run "$1"
     matches "case 48k: $1 is read inside its ( ), so the build is unread" "${OUT}" \
-        'unread -f values: +COMPOSE_FILE \(more than one value is set above this line\) in scripts/e2e\.sh:5$'
+        "unread -f values: +${CF_UNREAD} in scripts/e2e\\.sh:5\$"
     equals  "case 48k: $1 exit code" "${RC}" 1
 }
 # shellcheck disable=SC2016  # the fixtures are scripts, not this one's expansion
@@ -1768,7 +1769,7 @@ for awkname in read-images read-gate-sets compose-name deploy-lib-reads-only \
 done
 
 # --- 108-119. card 1256: shapes the line reader misread after ES #100 ---------------
-# $1 case, $2 project, $3 the e2e.sh text, $4 unread|prod|gate, $5 the call's line
+# $1 case, $2 project, $3 the e2e.sh text, $4 unread|envodd|prod|gate, $5 the call's line
 shape_case() {
     service "$2" docker-compose.yml 'x/app:latest' build
     overlay "$2" docker-compose.ci.yml app 'x/app:ci'
@@ -1776,8 +1777,12 @@ shape_case() {
     run "$2"
     case "$4" in
         unread)
-            matches "case $1: $2 may leave COMPOSE_FILE unset, so the build is unread" "${OUT}" \
-                "unread -f values: +COMPOSE_FILE \\(more than one value is set above this line\\) in scripts/e2e\\.sh:$5\$"
+            matches "case $1: $2 sets COMPOSE_FILE off a plain top-level line, so the build is unread" "${OUT}" \
+                "unread -f values: +${CF_UNREAD} in scripts/e2e\\.sh:$5\$"
+            equals  "case $1: $2 exit code" "${RC}" 1 ;;
+        envodd)
+            matches "case $1: $2 names an env option this check does not read, so the build is unread" "${OUT}" \
+                "unread -f values: +env --[^ ]+ \\(an env option this check does not read\\) in scripts/e2e\\.sh:$5\$"
             equals  "case $1: $2 exit code" "${RC}" 1 ;;
         prod)
             matches "case $1: $2 builds the production tag" "${OUT}" \
@@ -1793,7 +1798,7 @@ shape_case() {
 CF_GATE='COMPOSE_FILE=docker-compose.yml:docker-compose.ci.yml'
 # shellcheck disable=SC2016  # the fixtures are scripts, not this one's expansion
 {
-    # 108: an export behind if, && or || with nothing set above it may not run.
+    # 108: an export behind if, && or ||, or sharing its line, is not a plain top-level line.
     shape_case 108 condif "if [ -n \"\${CI:-}\" ]; then export ${CF_GATE}; fi
 docker compose up -d --build" unread 2
     shape_case 108 condand "[ -n \"\${CI:-}\" ] && export ${CF_GATE}
@@ -1802,17 +1807,17 @@ docker compose up -d --build" unread 2
 docker compose up -d --build" unread 2
     shape_case 108 condsame "export ${CF_GATE}
 [ -n \"\${CI:-}\" ] && export ${CF_GATE}
-docker compose up -d --build" gate 3
+docker compose up -d --build" unread 3
     shape_case 108 condreset "[ -n \"\${CI:-}\" ] && echo ci; export ${CF_GATE}
-docker compose up -d --build" gate 2
+docker compose up -d --build" unread 2
 
-    # 109: env, unset, declare -x and local are read.
+    # 109: unset, declare -x and local make the call unread; env before the call is read.
     shape_case 109 unsetcf "export ${CF_GATE}
 unset COMPOSE_FILE
-docker compose up -d --build" prod 3
+docker compose up -d --build" unread 3
     shape_case 109 unsetfn "export ${CF_GATE}
 unset -f COMPOSE_FILE
-docker compose up -d --build" gate 3
+docker compose up -d --build" unread 3
     shape_case 109 envunset "export ${CF_GATE}
 env -u COMPOSE_FILE docker compose up -d --build" prod 2
     shape_case 109 envclear "export ${CF_GATE}
@@ -1825,17 +1830,17 @@ env -u OTHER FOO=1 docker compose up -d --build" gate 2
 env -u OTHER -u COMPOSE_FILE docker compose up -d --build" prod 2
     shape_case 109 exportn "export COMPOSE_FILE=docker-compose.yml
 export -n ${CF_GATE}
-docker compose up -d --build" prod 3
+docker compose up -d --build" unread 3
     shape_case 109 declx "declare -x ${CF_GATE}
-docker compose up -d --build" gate 2
+docker compose up -d --build" unread 2
     shape_case 109 declxprod "export ${CF_GATE}
 declare -x COMPOSE_FILE=docker-compose.yml
-docker compose up -d --build" prod 3
+docker compose up -d --build" unread 3
     shape_case 109 localfn "export ${CF_GATE}
 f() {
   local COMPOSE_FILE=docker-compose.yml
   docker compose up -d --build
-}" prod 4
+}" unread 4
 
     # 110: pv's v8_multiline_case_call, a case nested straight after a pattern's ) in "$( )".
     shape_case 110 v8case 'out="$(
@@ -1864,13 +1869,13 @@ docker compose up -d --build; export ${CF_GATE}" prod 2
 docker compose up -d --build; export COMPOSE_FILE=docker-compose.yml" gate 2
     shape_case 111 laterbare "docker compose up -d --build; export ${CF_GATE}" prod 1
 
-    # 112: an assignment-only line exports nothing to the call in its $( ).
+    # 112: an assignment sharing its line with another word is not a plain line.
     shape_case 112 asgonly "${CF_GATE} OUT=\$(docker compose config -q)
-docker compose up -d --build" prod 2
+docker compose up -d --build" unread 2
     shape_case 112 asgonlyq "${CF_GATE} OUT=\"\$(docker compose config -q)\"
-docker compose up -d --build" prod 2
+docker compose up -d --build" unread 2
     shape_case 112 asgexport "export ${CF_GATE} OUT=\$(docker compose config -q)
-docker compose up -d --build" gate 2
+docker compose up -d --build" unread 2
 
     # 113: a line ending in &&, || or | runs on into the next, so the export there is behind it.
     shape_case 113 andnl "[ -n \"\${CI:-}\" ] &&
@@ -1893,41 +1898,41 @@ docker compose up -d --build" unread 3
   echo ci
 docker compose up -d --build" gate 4
 
-    # 114: a bare export -n NAME, declare +x NAME or typeset +x NAME drops the export.
+    # 114: a bare export -n NAME, declare +x NAME or typeset +x NAME makes the call unread.
     shape_case 114 exportnbare "export ${CF_GATE}
 export -n COMPOSE_FILE
-docker compose up -d --build" prod 3
+docker compose up -d --build" unread 3
     shape_case 114 declplusxbare "export ${CF_GATE}
 declare +x COMPOSE_FILE
-docker compose up -d --build" prod 3
+docker compose up -d --build" unread 3
     shape_case 114 typesetplusxbare "export ${CF_GATE}
 typeset +x OTHER COMPOSE_FILE
-docker compose up -d --build" prod 3
+docker compose up -d --build" unread 3
     shape_case 114 exportnother "export ${CF_GATE}
 export -n OTHER
 docker compose up -d --build" gate 3
 
-    # 115: -- ends the options, and the assignment after it is still read.
+    # 115: export -- is not on the plain list, so it makes the call unread.
     shape_case 115 exportdd "export ${CF_GATE}
 export -- COMPOSE_FILE=docker-compose.yml
-docker compose up -d --build" prod 3
+docker compose up -d --build" unread 3
     shape_case 115 declxdd "export ${CF_GATE}
 declare -x -- COMPOSE_FILE=docker-compose.yml
-docker compose up -d --build" prod 3
+docker compose up -d --build" unread 3
     shape_case 115 unsetdd "export ${CF_GATE}
 unset -- COMPOSE_FILE
-docker compose up -d --build" prod 3
+docker compose up -d --build" unread 3
     shape_case 115 exportddok "export COMPOSE_FILE=docker-compose.yml
 export -- ${CF_GATE}
-docker compose up -d --build" gate 3
+docker compose up -d --build" unread 3
 
-    # 116: readonly assigns, and keeps an earlier export.
+    # 116: readonly makes the call unread.
     shape_case 116 readonly "export ${CF_GATE}
 readonly COMPOSE_FILE=docker-compose.yml
-docker compose up -d --build" prod 3
+docker compose up -d --build" unread 3
     shape_case 116 readonlyok "export COMPOSE_FILE=docker-compose.yml
 readonly ${CF_GATE}
-docker compose up -d --build" gate 3
+docker compose up -d --build" unread 3
 
     # 117: env reads a short option cluster; one holding i clears, one ending in u unsets the next word.
     shape_case 117 enviv "export ${CF_GATE}
@@ -1945,20 +1950,20 @@ env -vu COMPOSE_FILE docker compose up -d --build" prod 2
     shape_case 117 envv "export ${CF_GATE}
 env -v -u OTHER docker compose up -d --build" gate 2
 
-    # 118: a function body or { } group runs as written, while a branch inside it may not.
+    # 118: an export in a function body or { } group is not a plain top-level line (ruled 2026-12-12).
     shape_case 118 mainfn "main() {
   export ${CF_GATE}
   docker compose up -d --build
 }
-main \"\$@\"" gate 3
+main \"\$@\"" unread 3
     shape_case 118 bracegroup "{ export ${CF_GATE}; }
-docker compose up -d --build" gate 2
+docker compose up -d --build" unread 2
     shape_case 118 fnbranch "f() {
   if [ -n \"\${CI:-}\" ]; then export ${CF_GATE}; fi
   docker compose up -d --build
 }" unread 3
 
-    # 119: an export in a pipeline or before a lone & runs in a subshell and does not last.
+    # 119: an export in a pipeline, before a lone & or beside a redirect is not a plain line.
     shape_case 119 pipeexport "echo hi | export ${CF_GATE}
 docker compose up -d --build" unread 2
     shape_case 119 exportpipe "export ${CF_GATE} | cat
@@ -1966,8 +1971,133 @@ docker compose up -d --build" unread 2
     shape_case 119 exportbg "export ${CF_GATE} &
 docker compose up -d --build" unread 2
     shape_case 119 exportredir "export ${CF_GATE} 2>&1 &>out.log
+docker compose up -d --build" unread 2
+
+    # 120-123: the plain shapes count as set; a keyword written as an argument opens no block.
+    shape_case 120 plainexport "export ${CF_GATE}
 docker compose up -d --build" gate 2
+    shape_case 120 plainquoted "export COMPOSE_FILE=\"docker-compose.yml:docker-compose.ci.yml\"
+docker compose up -d --build" gate 2
+    shape_case 121 orbit "here=\"\$(cd \"\$(dirname \"\$0\")/..\" && pwd)\"
+export COMPOSE_FILE=\"\$here/docker-compose.yml:\$here/docker-compose.ci.yml\"
+docker compose up -d --build" gate 3
+    shape_case 122 assignthenexport "${CF_GATE}
+echo waiting
+export COMPOSE_FILE
+docker compose up -d --build" gate 4
+    shape_case 122 assignnoexport "${CF_GATE}
+docker compose up -d --build" prod 2
+    shape_case 123 echofor "echo waiting for db
+export ${CF_GATE}
+docker compose up -d --build" gate 3
+
+    # 124-137: round-2 shapes, each refused.
+    shape_case 124 fnnevercalled "setup() {
+  export ${CF_GATE}
 }
+docker compose up -d --build" unread 4
+    shape_case 125 heredocpipe "cat <<EOF |
+body line
+EOF
+export ${CF_GATE}
+docker compose up -d --build" unread 5
+    shape_case 126 envignoreabbr "export ${CF_GATE}
+env --ignore-env PATH=\"\$PATH\" docker compose up -d --build" envodd 2
+    shape_case 127 fnandcalled "setup() {
+  export ${CF_GATE}
+}
+[ -n \"\${CI:-}\" ] && setup
+docker compose up -d --build" unread 5
+    shape_case 128 groupbg "{ export ${CF_GATE}; } &
+wait
+docker compose up -d --build" unread 3
+    shape_case 129 andbg "export ${CF_GATE} && echo ok &
+wait
+docker compose up -d --build" unread 3
+    shape_case 130 envunsabbr "export ${CF_GATE}
+env --uns=COMPOSE_FILE docker compose up -d --build" envodd 2
+    shape_case 131 localx "setup() { local -x ${CF_GATE}; }; setup
+docker compose up -d --build" unread 2
+    shape_case 132 ifechobrace "if [ -n \"\${CI:-}\" ]; then
+  echo }
+  export ${CF_GATE}
+fi
+docker compose up -d --build" unread 5
+    shape_case 133 ortruebg "export ${CF_GATE} || true &
+wait
+docker compose up -d --build" unread 3
+    shape_case 134 fnpipe "setup() {
+  export ${CF_GATE}
+}
+setup | tee -a gate.log
+docker compose up -d --build" unread 5
+    shape_case 135 declarefn "setup() { declare -x ${CF_GATE}; }; setup
+docker compose up -d --build" unread 2
+    shape_case 136 ifechodone "if [ -n \"\${CI:-}\" ]; then
+  echo done
+  export ${CF_GATE}
+fi
+docker compose up -d --build" unread 5
+    shape_case 137 grouppipe "{ export ${CF_GATE}; } 2>&1 | tee -a gate.log
+docker compose up -d --build" unread 2
+
+    # 138: a call in a function body runs after the lines below its definition too.
+    shape_case 138 unsetafterdef "export ${CF_GATE}
+run() { docker compose up -d --build; }
+unset COMPOSE_FILE
+run" unread 2
+}
+
+# --- 139-141. pv's app gate lines: a plain top-level assign read through -f in a wrapper -
+# $1 case, $2 project, $3 gate file, $4 the e2e.sh text, $5 the call's line
+app_case() {
+    service "$2" docker-compose.yml 'x/app:latest' build
+    overlay "$2" "$3" app 'x/app:ci' build
+    gate_script "$2" e2e.sh "$4"
+    run "$2"
+    matches "case $1: $2 builds only the gate tag" "${OUT}" \
+        "gate runs: +${3//./\\.} \\(scripts/e2e\\.sh:$5, -f\\) builds x/app:ci\$"
+    equals  "case $1: $2 exit code" "${RC}" 0
+}
+APP_ROOT='R="$(cd "$(dirname "$0")/.." && pwd)"'
+# shellcheck disable=SC2016  # the fixtures are scripts, not this one's expansion
+{
+    app_case 139 appa docker-compose.ci.yml "${APP_ROOT}"'
+COMPOSE_FILE="${R}/docker-compose.ci.yml"
+[[ -f "${COMPOSE_FILE}" ]] || die "missing"
+dc() { docker compose -p "${PROJECT}" -f "${COMPOSE_FILE}" "$@"; }
+dc up -d --build' 5
+    app_case 140 appa2 docker-compose.e2e.yml "${APP_ROOT}"'
+COMPOSE_FILE="${R}/docker-compose.e2e.yml"
+[[ -f "${COMPOSE_FILE}" ]] || die "missing"
+dc() { docker compose -p "${PROJECT}" -f "${COMPOSE_FILE}" --env-file "${X}" "$@"; }
+dc up -d --build' 5
+    app_case 141 appb docker-compose.ci.yml "${APP_ROOT}"'
+COMPOSE_FILE="${R}/docker-compose.ci.yml"
+[[ -f "${COMPOSE_FILE}" ]] || die "missing"
+compose() {
+    docker compose -p "${PROJECT}" -f "${COMPOSE_FILE}" \
+        --env-file "${X}" \
+        "$@"
+}
+compose up -d --build' 9
+}
+
+# --- 142. a -f variable set on the line after a heredoc fed to a pipe -> not resolved --
+service fheredoc docker-compose.yml 'x/app:latest' build
+overlay fheredoc docker-compose.ci.yml app 'x/app:ci'
+# shellcheck disable=SC2016  # the fixture is a script, not this one's expansion
+gate_script fheredoc check.sh 'F=docker-compose.yml
+cat <<EOF |
+hello
+EOF
+F=docker-compose.ci.yml
+docker compose -f "$F" up -d --build'
+run fheredoc
+# shellcheck disable=SC2016  # the expected text quotes the fixture's own $F
+matches 'case 142: an assignment in the pipe after a heredoc is not a plain line' "${OUT}" \
+    'unread -f values: +"\$F" \(F takes more than one value above this line\) in scripts/check\.sh:6$'
+equals  'case 142: exit code' "${RC}" 1
 
 # --- 87/88. the repo's own check, by a relative path and by its exec bit -> case 65's verdict
 # Paths a root-exec guard resolves from this file's own dir, so it reads the check; a mutant runs from a copied scripts/.
