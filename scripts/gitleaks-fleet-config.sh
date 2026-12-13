@@ -4,9 +4,9 @@
 #
 #   scripts/gitleaks-fleet-config.sh <output file> [<gitleaks binary>]   (default binary: the gitleaks on PATH)
 #   The output must sit outside every git work tree: the file matches one of its own rules, so it never enters a repo.
-#   exit 0: written, mode 0644; 1: refused (another text, an output sha that is not the pinned one, an output inside
-#   a tree, no binary); 2: usage. A refusal before the old output is removed (usage, out-dir, the .git walk, the
-#   remove itself) leaves any existing file untouched; any later refusal leaves no output.
+#   exit 0: written, mode 0644; 1: refused, with the reason on stderr; 2: usage. A refusal before the old output is
+#   removed (usage, out-dir, the .git walk, the remove itself) leaves any existing file untouched; any later refusal
+#   leaves no output.
 set -uo pipefail
 
 usage() { printf 'usage: gitleaks-fleet-config.sh <output file> [<gitleaks binary>]\n' >&2; exit 2; }
