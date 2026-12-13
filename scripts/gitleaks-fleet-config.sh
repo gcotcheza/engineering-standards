@@ -11,7 +11,7 @@ set -uo pipefail
 usage() { printf 'usage: gitleaks-fleet-config.sh <output file> [<gitleaks binary>]\n' >&2; exit 2; }
 refuse() { printf 'gitleaks-fleet-config: REFUSED %s\n' "$*" >&2; exit 1; }
 
-[ "$#" -ge 1 ] && [ "$#" -le 2 ] && [ -n "$1" ] || usage
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi
 OUT=$1
 BIN=${2:-$(command -v gitleaks)}
 OUT_DIR=$(dirname -- "${OUT}")
