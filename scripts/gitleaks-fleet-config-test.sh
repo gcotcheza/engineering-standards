@@ -30,16 +30,19 @@ bash -- "${GEN}" "${FLEET}" "${GITLEAKS}" || refuse "the generator failed, so th
 CONFIG="${1:-${FLEET}}"
 [ -f "${CONFIG}" ] || refuse "no config at [${CONFIG}]"
 
-# refused <case> <generator> <output> <binary>: exit 1, a REFUSED line, and no output or temp file left.
+# refused <case> <output> <wanted text> <command...>: exit 1, the wanted text, and no output or temp file left.
 refused() {
-    local err rc
-    err=$(bash -- "$2" "$3" "$4" 2>&1); rc=$?
-    if [ "${rc}" -eq 1 ] && [[ ${err} == *'gitleaks-fleet-config: REFUSED'* ]] && [ -z "$(compgen -G "$3*")" ]; then
-        pass "the generator refuses $1"
+    local name=$1 out=$2 want=$3 err rc
+    shift 3
+    err=$("$@" 2>&1); rc=$?
+    if [ "${rc}" -eq 1 ] && [[ ${err} == *"${want}"* ]] && [ -z "$(compgen -G "${out}*")" ]; then
+        pass "the generator refuses ${name}"
     else
-        fail "the generator did not refuse $1 (exit ${rc}): ${err}"
+        fail "the generator did not refuse ${name} (exit ${rc}): ${err}"
     fi
 }
+in_dir() { cd -- "$1" || return 1; shift; "$@"; }
+R='gitleaks-fleet-config: REFUSED'
 printf 'x\n\0' >"${WORK}/no-start"
 printf '# This file has been auto-generated. Do not edit manually.\nx\n' >"${WORK}/no-end"
 python3 -I -c '
@@ -52,12 +55,32 @@ open(sys.argv[2], "wb").write(raw.replace(old, old.replace(b"git$", b"gitx$")))
 grep -vF 'text = swap(text, YOCTO,' -- "${GEN}" >"${WORK}/dropped-strip.sh"
 cmp -s -- "${GEN}" "${WORK}/dropped-strip.sh" && refuse "the dropped-strip fixture drops nothing"
 git init -q -- "${WORK}/tree" || refuse "cannot make the work-tree fixture"
-mkdir -- "${WORK}/out"
-refused 'a binary with no start marker' "${GEN}" "${WORK}/out/a.toml" "${WORK}/no-start"
-refused 'a binary with no end marker' "${GEN}" "${WORK}/out/b.toml" "${WORK}/no-end"
-refused 'a default text whose sha256 is not 8.30.1s' "${GEN}" "${WORK}/out/c.toml" "${WORK}/other-text"
-refused 'an output whose sha256 is not the pinned one' "${WORK}/dropped-strip.sh" "${WORK}/out/d.toml" "${GITLEAKS}"
-refused 'an output inside a git work tree' "${GEN}" "${WORK}/tree/e.toml" "${GITLEAKS}"
+mkdir -- "${WORK}/out" "${WORK}/tree/sub" "${WORK}/plain" "${WORK}/plain/sub"
+printf 'old\n' >"${WORK}/out/h.toml"
+refused 'a binary with no start marker' "${WORK}/out/a.toml" "${R}" bash -- "${GEN}" "${WORK}/out/a.toml" "${WORK}/no-start"
+refused 'a binary with no end marker' "${WORK}/out/b.toml" "${R}" bash -- "${GEN}" "${WORK}/out/b.toml" "${WORK}/no-end"
+refused 'a default text whose sha256 is not 8.30.1s' "${WORK}/out/c.toml" "${R}" bash -- "${GEN}" "${WORK}/out/c.toml" "${WORK}/other-text"
+refused 'an output whose sha256 is not the pinned one' "${WORK}/out/d.toml" "${R}" \
+    bash -- "${WORK}/dropped-strip.sh" "${WORK}/out/d.toml" "${GITLEAKS}"
+refused 'an output inside a git work tree' "${WORK}/tree/e.toml" "${R}" bash -- "${GEN}" "${WORK}/tree/e.toml" "${GITLEAKS}"
+refused 'a relative output in a git tree while CDPATH names a plain dir' "${WORK}/tree/sub/f.toml" "${R}" \
+    in_dir "${WORK}/tree" env CDPATH="${WORK}/plain" bash -- "${GEN}" sub/f.toml "${GITLEAKS}"
+refused 'an output in a git tree while GIT_DIR names no repo' "${WORK}/tree/g.toml" "${R}" \
+    env GIT_DIR=/nonexistent bash -- "${GEN}" "${WORK}/tree/g.toml" "${GITLEAKS}"
+refused 'a wrong text and leaves no older output behind' "${WORK}/out/h.toml" "${R}" bash -- "${GEN}" "${WORK}/out/h.toml" "${WORK}/other-text"
+refused 'an output dir that does not exist' "${WORK}/missing/i.toml" "${R} the output dir is not a directory" \
+    in_dir "${WORK}/out" bash -- "${GEN}" "${WORK}/missing/i.toml" "${GITLEAKS}"
+err=$(in_dir "${WORK}/out" bash -- "${GEN}" '' "${GITLEAKS}" 2>&1); rc=$?
+if [ "${rc}" -eq 2 ] && [[ ${err} == 'usage: gitleaks-fleet-config.sh'* ]]; then
+    pass 'the generator answers an empty output argument with usage, exit 2'
+else
+    fail "the generator did not answer an empty output argument with usage (exit ${rc}): ${err}"
+fi
+if [ "$(stat -c %a -- "${FLEET}")" = 644 ]; then
+    pass 'the fleet config is mode 644, readable by a non-root gate'
+else
+    fail "the fleet config is mode $(stat -c %a -- "${FLEET}"), not 644"
+fi
 
 if awk '/^\[allowlist\]$/ { g = 1; next } /^\[/ { g = 0 } g && /^paths[ =]/ { found = 1 } END { exit !found }' "${FLEET}"; then
     fail 'the fleet config has a paths array under the global [allowlist]'

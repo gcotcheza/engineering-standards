@@ -25,15 +25,20 @@ text's sha256 is 8.30.1's (e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe
 the text, never on a binary, since host and image binaries differ around the same text), strips each block
 by the block's own text in its own step, and refuses unless the result's sha256 is the pinned output
 (a39a3c678cd72923fe79a5e1266a851f6d1d4119386a6f6b584334f15154e94d). It refuses an output path inside a git
-work tree, and every refusal leaves no output file behind. There is no fallback to the default config: a
-gate whose generation is refused fails. `scripts/gitleaks-fleet-config-test.sh` generates into a temp
+work tree, checked on the dir made absolute with CDPATH empty and with GIT_DIR, GIT_WORK_TREE and
+GIT_CEILING_DIRECTORIES unset, since a CDPATH or a GIT_DIR each let an output into a tree. It removes any
+older output first, and every refusal leaves no output file behind. There is no fallback to the default
+config: a gate whose generation is refused fails. `scripts/gitleaks-fleet-config-test.sh` generates into a temp
 dir, proves each refusal, and proves the result reports a key in every path class and value shape the
 default misses. It refuses any gitleaks but 8.30.1, so every bump fails loudly until both pins are re-cut
 from the new default text and each strip is rechecked against it.
 
 For the apps: the generated file lives outside the scanned tree. Dir-mode gates (FP, MW, QP, orbit) give
 it its own read-only mount, never under the scanned dir; git-mode gates keep it outside the repo. Each gate
-generates it before the scan from its local gitleaks binary, so a `--network none` scan is unaffected. An
+generates it before the scan from its local gitleaks binary, so a `--network none` scan is unaffected. The
+file is mode 0644, so a gate container running as non-root can read it. A gate passes its path as
+`${VAR:?}` and checks the file exists and is non-empty before the scan, because `gitleaks ... --config ""`
+silently falls back to the default config: it exits 0 and misses the leak. An
 app with its own rules uses `[extend] path = <the generated file>`, never `useDefault = true`, and adds no
 `paths` allowlist. The test takes a config path as its argument, so each app can run it against its own
 config: an app config extending the fleet file by path passed it, and one with `useDefault = true` and the

@@ -4,8 +4,8 @@
 #
 #   scripts/gitleaks-fleet-config.sh <output file> [<gitleaks binary>]   (default binary: the gitleaks on PATH)
 #   The output must sit outside every git work tree: the file matches one of its own rules, so it never enters a repo.
-#   exit 0: written; 1: refused (another text, an output sha that is not the pinned one, an output inside a tree),
-#   with no output file left behind; 2: usage
+#   exit 0: written, mode 0644; 1: refused (another text, an output sha that is not the pinned one, an output inside
+#   a tree), with no output file left behind; 2: usage
 set -uo pipefail
 
 usage() { printf 'usage: gitleaks-fleet-config.sh <output file> [<gitleaks binary>]\n' >&2; exit 2; }
@@ -15,9 +15,9 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi
 OUT=$1
 BIN=${2:-$(command -v gitleaks)}
 OUT_DIR=$(dirname -- "${OUT}")
-[ -d "${OUT_DIR}" ] || refuse "the output dir is not a directory: [${OUT_DIR}]"
+OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"
 [ -f "${BIN}" ] || refuse "no gitleaks binary at [${BIN}]"
-where=$(cd -- "${OUT_DIR}" && LC_ALL=C env -u GIT_DIR -u GIT_WORK_TREE -u GIT_CEILING_DIRECTORIES git rev-parse --is-inside-work-tree 2>&1)
+where=$(cd -P -- "${OUT_DIR}" && LC_ALL=C env -u GIT_DIR -u GIT_WORK_TREE -u GIT_CEILING_DIRECTORIES git rev-parse --is-inside-work-tree 2>&1)
 [[ ${where} == *'not a git repository'* ]] || refuse "the output dir is inside a git tree, or git could not say it is not: [${OUT_DIR}]"
 rm -f -- "${OUT}" || refuse "cannot remove an old output at [${OUT}]"
 TMP=$(mktemp -- "${OUT}.XXXXXX") || refuse "cannot write beside [${OUT}]"
@@ -70,4 +70,5 @@ out = (HEADER + text).encode()
 if sha(out) != OUT_PIN: refuse("the output sha256 is %s, not the pinned %s" % (sha(out), OUT_PIN))
 open(sys.argv[2], "wb").write(out)
 PY
+chmod 644 -- "${TMP}" || refuse "cannot set mode 644 on [${TMP}]"
 mv -f -- "${TMP}" "${OUT}" || refuse "cannot move the output into place at [${OUT}]"
