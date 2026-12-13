@@ -100,7 +100,7 @@ refused 'a missing output dir by its own newline-ending name' "${WORK}/nlmiss"$'
     in_dir "${WORK}/out" bash -- "${GEN}" "${WORK}/nlmiss"$'\n'"/i.toml" "${GITLEAKS}"
 refused 'a missing binary and leaves no older output behind' "${WORK}/out/k.toml" "${R} no gitleaks binary" \
     bash -- "${GEN}" "${WORK}/out/k.toml" "${WORK}/no-binary"
-err=$(bash -- "${GEN}" "${WORK}/tracked/config.toml" "${WORK}/no-binary" 2>&1); rc=$?
+err=$(bash -- "${SCRIPT_DIR}/gitleaks-fleet-config.sh" "${WORK}/tracked/config.toml" "${WORK}/no-binary" 2>&1); rc=$?
 if [ "${rc}" -eq 1 ] && [[ ${err} == *"${IN}/tracked]"* ]] && cmp -s -- "${WORK}/tracked-copy" "${WORK}/tracked/config.toml"; then
     pass 'the generator refuses a tracked file as output with a missing binary, and leaves it byte-identical'
 else
