@@ -58,7 +58,7 @@ git init -q -- "${WORK}/tree" || refuse "cannot make the work-tree fixture"
 git init -q -- "${WORK}/outer" || refuse "cannot make the outer-repo fixture"
 NL=$'d\n'
 mkdir -- "${WORK}/out" "${WORK}/tree/sub" "${WORK}/tree/sub/deep" "${WORK}/plain" "${WORK}/plain/sub" "${WORK}/outer/inner" "${WORK}/dangling" \
-    "${WORK}/gitfile" "${WORK}/nl" "${WORK}/nl/d"
+    "${WORK}/gitfile" "${WORK}/nl" "${WORK}/nl/d" "${WORK}/nlmiss"
 git init -q -- "${WORK}/nl/${NL}" || refuse "cannot make the newline-named repo fixture"
 printf 'gitdir: /nonexistent\n' >"${WORK}/outer/inner/.git"
 printf 'gitdir: /nonexistent\n' >"${WORK}/gitfile/.git"
@@ -95,7 +95,6 @@ refused 'an output beside a dangling .git symlink' "${WORK}/dangling/c.toml" "${
 refused 'a wrong text and leaves no older output behind' "${WORK}/out/h.toml" "${R}" bash -- "${GEN}" "${WORK}/out/h.toml" "${WORK}/other-text"
 refused 'an output dir that does not exist' "${WORK}/missing/i.toml" "${R} the output dir is not a directory" \
     in_dir "${WORK}/out" bash -- "${GEN}" "${WORK}/missing/i.toml" "${GITLEAKS}"
-mkdir -p "${WORK}/nlmiss"
 refused 'a missing output dir by its own newline-ending name' "${WORK}/nlmiss"$'\n'"/i.toml" \
     "${R} the output dir is not a directory: [${WORK}/nlmiss"$'\n'"]" \
     in_dir "${WORK}/out" bash -- "${GEN}" "${WORK}/nlmiss"$'\n'"/i.toml" "${GITLEAKS}"
