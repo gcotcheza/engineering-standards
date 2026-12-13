@@ -5,8 +5,8 @@
 #   scripts/gitleaks-fleet-config.sh <output file> [<gitleaks binary>]   (default binary: the gitleaks on PATH)
 #   The output must sit outside every git work tree: the file matches one of its own rules, so it never enters a repo.
 #   exit 0: written, mode 0644; 1: refused (another text, an output sha that is not the pinned one, an output inside
-#   a tree, no binary); 2: usage. A refusal after the .git walk clears the old output; an earlier refusal (usage,
-#   out-dir) leaves any existing file untouched.
+#   a tree, no binary); 2: usage. A refusal before the old output is removed (usage, out-dir, the .git walk, the
+#   remove itself) leaves any existing file untouched; any later refusal leaves no output.
 set -uo pipefail
 
 usage() { printf 'usage: gitleaks-fleet-config.sh <output file> [<gitleaks binary>]\n' >&2; exit 2; }
@@ -17,8 +17,8 @@ OUT=$1
 BIN=${2:-$(command -v gitleaks)}
 OUT_DIR=$(dirname -- "${OUT}" && printf x)
 OUT_DIR=${OUT_DIR%$'\nx'}
-OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"
-dir=${OUT_DIR%$'\nx'}
+REAL=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [${OUT_DIR}]"
+dir=${REAL%$'\nx'}
 while :; do
     if [ -e "${dir}/.git" ] || [ -L "${dir}/.git" ]; then refuse "the output dir is inside a git work tree: [${dir:-/}]"; fi
     [[ ${dir} == */* ]] || break

@@ -95,6 +95,10 @@ refused 'an output beside a dangling .git symlink' "${WORK}/dangling/c.toml" "${
 refused 'a wrong text and leaves no older output behind' "${WORK}/out/h.toml" "${R}" bash -- "${GEN}" "${WORK}/out/h.toml" "${WORK}/other-text"
 refused 'an output dir that does not exist' "${WORK}/missing/i.toml" "${R} the output dir is not a directory" \
     in_dir "${WORK}/out" bash -- "${GEN}" "${WORK}/missing/i.toml" "${GITLEAKS}"
+mkdir -p "${WORK}/nlmiss"
+refused 'a missing output dir by its own newline-ending name' "${WORK}/nlmiss"$'\n'"/i.toml" \
+    "${R} the output dir is not a directory: [${WORK}/nlmiss"$'\n'"]" \
+    in_dir "${WORK}/out" bash -- "${GEN}" "${WORK}/nlmiss"$'\n'"/i.toml" "${GITLEAKS}"
 refused 'a missing binary and leaves no older output behind' "${WORK}/out/k.toml" "${R} no gitleaks binary" \
     bash -- "${GEN}" "${WORK}/out/k.toml" "${WORK}/no-binary"
 err=$(bash -- "${GEN}" "${WORK}/tracked/config.toml" "${WORK}/no-binary" 2>&1); rc=$?
