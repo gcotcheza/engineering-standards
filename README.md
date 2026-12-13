@@ -55,6 +55,12 @@ and, with `--stages N`, any count of such stages but N. Both are POSIX sh, run f
 against an app's tree, and are not vendored. What each counts and refuses is in its own header;
 why: decision: vendor-is-never-world-writable.
 
+`scripts/gitleaks-fleet-config.sh <output>` writes the fleet's gitleaks config, 8.30.1's default with
+its path allowlists removed, from the local gitleaks binary to a path outside every git tree; it is
+never committed. `scripts/gitleaks-fleet-config-test.sh [<config>]` checks the generator and the
+config and, given an app's config, that config;
+its T5 tables are `scripts/gitleaks-fleet-config-mutants*.txt`. Why: decision: fleet-gitleaks-no-path-allowlists.
+
 `scripts/decisions-check.sh <project-root>` is W7's check and `scripts/decisions-rollup.sh
 <project-root>` its roll-up; both run from this checkout against an app root and are not vendored.
 The check is read-only; the roll-up folds every file into the bottom of `docs/DECISIONS.md`,
