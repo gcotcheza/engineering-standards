@@ -14,10 +14,11 @@ refuse() { printf 'gitleaks-fleet-config: REFUSED %s\n' "$*" >&2; exit 1; }
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi
 OUT=$1
 BIN=${2:-$(command -v gitleaks)}
-OUT_DIR=$(dirname -- "${OUT}")
-OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"
+OUT_DIR=$(dirname -- "${OUT}" && printf x)
+OUT_DIR=${OUT_DIR%$'\nx'}
+OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"
 [ -f "${BIN}" ] || refuse "no gitleaks binary at [${BIN}]"
-dir=${OUT_DIR}
+dir=${OUT_DIR%$'\nx'}
 while :; do
     if [ -e "${dir}/.git" ] || [ -L "${dir}/.git" ]; then refuse "the output dir is inside a git work tree: [${dir:-/}]"; fi
     [[ ${dir} == */* ]] || break

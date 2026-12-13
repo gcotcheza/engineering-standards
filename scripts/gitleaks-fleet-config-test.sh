@@ -56,8 +56,12 @@ grep -vF 'text = swap(text, YOCTO,' -- "${GEN}" >"${WORK}/dropped-strip.sh"
 cmp -s -- "${GEN}" "${WORK}/dropped-strip.sh" && refuse "the dropped-strip fixture drops nothing"
 git init -q -- "${WORK}/tree" || refuse "cannot make the work-tree fixture"
 git init -q -- "${WORK}/outer" || refuse "cannot make the outer-repo fixture"
-mkdir -- "${WORK}/out" "${WORK}/tree/sub" "${WORK}/tree/sub/deep" "${WORK}/plain" "${WORK}/plain/sub" "${WORK}/outer/inner" "${WORK}/dangling"
+NL=$'d\n'
+mkdir -- "${WORK}/out" "${WORK}/tree/sub" "${WORK}/tree/sub/deep" "${WORK}/plain" "${WORK}/plain/sub" "${WORK}/outer/inner" "${WORK}/dangling" \
+    "${WORK}/gitfile" "${WORK}/nl" "${WORK}/nl/d"
+git init -q -- "${WORK}/nl/${NL}" || refuse "cannot make the newline-named repo fixture"
 printf 'gitdir: /nonexistent\n' >"${WORK}/outer/inner/.git"
+printf 'gitdir: /nonexistent\n' >"${WORK}/gitfile/.git"
 ln -s -- /nonexistent "${WORK}/dangling/.git"
 printf 'old\n' >"${WORK}/out/h.toml"
 WP=$(cd -P -- "${WORK}" && pwd -P) || refuse "cannot resolve the temp dir"
@@ -76,6 +80,10 @@ refused 'an output in a git tree while GIT_CEILING_DIRECTORIES and GIT_DIR point
     env GIT_CEILING_DIRECTORIES="${WORK}/tree" GIT_DIR=/nonexistent bash -- "${GEN}" "${WORK}/tree/sub/g.toml" "${GITLEAKS}"
 refused 'an output beside a .git file naming no repo, inside an outer repo' "${WORK}/outer/inner/a.toml" "${IN}/outer/inner]" \
     bash -- "${GEN}" "${WORK}/outer/inner/a.toml" "${GITLEAKS}"
+refused 'an output beside a .git file naming no repo, as in a worktree' "${WORK}/gitfile/a.toml" "${IN}/gitfile]" \
+    bash -- "${GEN}" "${WORK}/gitfile/a.toml" "${GITLEAKS}"
+refused 'an output in a repo whose dir name ends in a newline, beside a plain twin' "${WORK}/nl/${NL}/a.toml" "${IN}/nl/${NL}]" \
+    bash -- "${GEN}" "${WORK}/nl/${NL}/a.toml" "${GITLEAKS}"
 refused 'an output beside a dangling .git symlink' "${WORK}/dangling/c.toml" "${IN}/dangling]" \
     bash -- "${GEN}" "${WORK}/dangling/c.toml" "${GITLEAKS}"
 refused 'a wrong text and leaves no older output behind' "${WORK}/out/h.toml" "${R}" bash -- "${GEN}" "${WORK}/out/h.toml" "${WORK}/other-text"
