@@ -64,6 +64,12 @@ printf 'gitdir: /nonexistent\n' >"${WORK}/outer/inner/.git"
 printf 'gitdir: /nonexistent\n' >"${WORK}/gitfile/.git"
 ln -s -- /nonexistent "${WORK}/dangling/.git"
 printf 'old\n' >"${WORK}/out/h.toml"
+printf 'old\n' >"${WORK}/out/k.toml"
+git init -q -- "${WORK}/tracked" || refuse "cannot make the tracked-file fixture"
+printf 'tracked\n' >"${WORK}/tracked/config.toml"
+git -C "${WORK}/tracked" add -- config.toml && [ "$(git -C "${WORK}/tracked" ls-files -- config.toml)" = config.toml ] ||
+    refuse "cannot track the tracked-file fixture"
+cp -- "${WORK}/tracked/config.toml" "${WORK}/tracked-copy" || refuse "cannot save the tracked-file fixture"
 WP=$(cd -P -- "${WORK}" && pwd -P) || refuse "cannot resolve the temp dir"
 IN="${R} the output dir is inside a git work tree: [${WP}"
 refused 'a binary with no start marker' "${WORK}/out/a.toml" "${R}" bash -- "${GEN}" "${WORK}/out/a.toml" "${WORK}/no-start"
@@ -89,6 +95,14 @@ refused 'an output beside a dangling .git symlink' "${WORK}/dangling/c.toml" "${
 refused 'a wrong text and leaves no older output behind' "${WORK}/out/h.toml" "${R}" bash -- "${GEN}" "${WORK}/out/h.toml" "${WORK}/other-text"
 refused 'an output dir that does not exist' "${WORK}/missing/i.toml" "${R} the output dir is not a directory" \
     in_dir "${WORK}/out" bash -- "${GEN}" "${WORK}/missing/i.toml" "${GITLEAKS}"
+refused 'a missing binary and leaves no older output behind' "${WORK}/out/k.toml" "${R} no gitleaks binary" \
+    bash -- "${GEN}" "${WORK}/out/k.toml" "${WORK}/no-binary"
+err=$(bash -- "${GEN}" "${WORK}/tracked/config.toml" "${WORK}/no-binary" 2>&1); rc=$?
+if [ "${rc}" -eq 1 ] && [[ ${err} == *"${IN}/tracked]"* ]] && cmp -s -- "${WORK}/tracked-copy" "${WORK}/tracked/config.toml"; then
+    pass 'the generator refuses a tracked file as output with a missing binary, and leaves it byte-identical'
+else
+    fail "the generator did not refuse a tracked file as output with a missing binary, or changed it (exit ${rc}): ${err}"
+fi
 # usage_case <case> <args...>: exit 2, the usage line, and no j.toml written.
 usage_case() {
     local name=$1 err rc

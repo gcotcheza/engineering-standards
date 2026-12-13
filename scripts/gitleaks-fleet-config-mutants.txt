@@ -15,6 +15,7 @@ gf-absolute-out-dir@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@OUT_DIR=$(CDPAT
 gf-out-dir-refusal@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"@@OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x)
 gf-cdpath@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"@@OUT_DIR=$(cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"
 gf-pwd-newline@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"@@OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"
+gf-binary-before-walk@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@dir=${OUT_DIR%$'\nx'}@@[ -f "${BIN}" ] || refuse "no gitleaks binary at [${BIN}]"; dir=${OUT_DIR%$'\nx'}
 gf-dirname-newline@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@OUT_DIR=$(dirname -- "${OUT}" && printf x)@@OUT_DIR=$(dirname -- "${OUT}")
 gf-old-output@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@rm -f -- "${OUT}" || refuse "cannot remove an old output at [${OUT}]"@@
 gf-usage@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi@@

@@ -27,7 +27,8 @@ by the block's own text in its own step, and refuses unless the result's sha256 
 (a39a3c678cd72923fe79a5e1266a851f6d1d4119386a6f6b584334f15154e94d). It refuses when the output dir, made
 absolute with CDPATH empty, or any parent up to / holds an entry named .git of any type, without asking
 git, so no GIT_* variable or git error message can let an output into a tree. It removes any
-older output first, and every refusal leaves no output file behind. There is no fallback to the default
+older output once the walk passes: a refusal after the .git walk clears the old output; an earlier refusal
+(usage, out-dir) leaves any existing file untouched. There is no fallback to the default
 config: a gate whose generation is refused fails. `scripts/gitleaks-fleet-config-test.sh` generates into a temp
 dir, proves each refusal, and proves the result reports a key in every path class and value shape the
 default misses. It refuses any gitleaks but 8.30.1, so every bump fails loudly until both pins are re-cut
