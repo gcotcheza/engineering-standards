@@ -55,27 +55,46 @@ open(sys.argv[2], "wb").write(raw.replace(old, old.replace(b"git$", b"gitx$")))
 grep -vF 'text = swap(text, YOCTO,' -- "${GEN}" >"${WORK}/dropped-strip.sh"
 cmp -s -- "${GEN}" "${WORK}/dropped-strip.sh" && refuse "the dropped-strip fixture drops nothing"
 git init -q -- "${WORK}/tree" || refuse "cannot make the work-tree fixture"
-mkdir -- "${WORK}/out" "${WORK}/tree/sub" "${WORK}/plain" "${WORK}/plain/sub"
+git init -q -- "${WORK}/outer" || refuse "cannot make the outer-repo fixture"
+mkdir -- "${WORK}/out" "${WORK}/tree/sub" "${WORK}/tree/sub/deep" "${WORK}/plain" "${WORK}/plain/sub" "${WORK}/outer/inner" "${WORK}/dangling"
+printf 'gitdir: /nonexistent\n' >"${WORK}/outer/inner/.git"
+ln -s -- /nonexistent "${WORK}/dangling/.git"
 printf 'old\n' >"${WORK}/out/h.toml"
+WP=$(cd -P -- "${WORK}" && pwd -P) || refuse "cannot resolve the temp dir"
+IN="${R} the output dir is inside a git work tree: [${WP}"
 refused 'a binary with no start marker' "${WORK}/out/a.toml" "${R}" bash -- "${GEN}" "${WORK}/out/a.toml" "${WORK}/no-start"
 refused 'a binary with no end marker' "${WORK}/out/b.toml" "${R}" bash -- "${GEN}" "${WORK}/out/b.toml" "${WORK}/no-end"
 refused 'a default text whose sha256 is not 8.30.1s' "${WORK}/out/c.toml" "${R}" bash -- "${GEN}" "${WORK}/out/c.toml" "${WORK}/other-text"
 refused 'an output whose sha256 is not the pinned one' "${WORK}/out/d.toml" "${R}" \
     bash -- "${WORK}/dropped-strip.sh" "${WORK}/out/d.toml" "${GITLEAKS}"
-refused 'an output inside a git work tree' "${WORK}/tree/e.toml" "${R}" bash -- "${GEN}" "${WORK}/tree/e.toml" "${GITLEAKS}"
-refused 'a relative output in a git tree while CDPATH names a plain dir' "${WORK}/tree/sub/f.toml" "${R}" \
+refused 'an output inside a git work tree' "${WORK}/tree/e.toml" "${IN}/tree]" bash -- "${GEN}" "${WORK}/tree/e.toml" "${GITLEAKS}"
+refused 'a relative output in a git tree while CDPATH names a plain dir' "${WORK}/tree/sub/f.toml" "${IN}/tree]" \
     in_dir "${WORK}/tree" env CDPATH="${WORK}/plain" bash -- "${GEN}" sub/f.toml "${GITLEAKS}"
-refused 'an output in a git tree while GIT_DIR names no repo' "${WORK}/tree/g.toml" "${R}" \
-    env GIT_DIR=/nonexistent bash -- "${GEN}" "${WORK}/tree/g.toml" "${GITLEAKS}"
+refused 'an output two levels below a repo root' "${WORK}/tree/sub/deep/b.toml" "${IN}/tree]" \
+    bash -- "${GEN}" "${WORK}/tree/sub/deep/b.toml" "${GITLEAKS}"
+refused 'an output in a git tree while GIT_CEILING_DIRECTORIES and GIT_DIR point git away' "${WORK}/tree/sub/g.toml" "${IN}/tree]" \
+    env GIT_CEILING_DIRECTORIES="${WORK}/tree" GIT_DIR=/nonexistent bash -- "${GEN}" "${WORK}/tree/sub/g.toml" "${GITLEAKS}"
+refused 'an output beside a .git file naming no repo, inside an outer repo' "${WORK}/outer/inner/a.toml" "${IN}/outer/inner]" \
+    bash -- "${GEN}" "${WORK}/outer/inner/a.toml" "${GITLEAKS}"
+refused 'an output beside a dangling .git symlink' "${WORK}/dangling/c.toml" "${IN}/dangling]" \
+    bash -- "${GEN}" "${WORK}/dangling/c.toml" "${GITLEAKS}"
 refused 'a wrong text and leaves no older output behind' "${WORK}/out/h.toml" "${R}" bash -- "${GEN}" "${WORK}/out/h.toml" "${WORK}/other-text"
 refused 'an output dir that does not exist' "${WORK}/missing/i.toml" "${R} the output dir is not a directory" \
     in_dir "${WORK}/out" bash -- "${GEN}" "${WORK}/missing/i.toml" "${GITLEAKS}"
-err=$(in_dir "${WORK}/out" bash -- "${GEN}" '' "${GITLEAKS}" 2>&1); rc=$?
-if [ "${rc}" -eq 2 ] && [[ ${err} == 'usage: gitleaks-fleet-config.sh'* ]]; then
-    pass 'the generator answers an empty output argument with usage, exit 2'
-else
-    fail "the generator did not answer an empty output argument with usage (exit ${rc}): ${err}"
-fi
+# usage_case <case> <args...>: exit 2, the usage line, and no j.toml written.
+usage_case() {
+    local name=$1 err rc
+    shift
+    err=$(in_dir "${WORK}/out" bash -- "${GEN}" "$@" 2>&1); rc=$?
+    if [ "${rc}" -eq 2 ] && [[ ${err} == 'usage: gitleaks-fleet-config.sh'* ]] && [ ! -e "${WORK}/out/j.toml" ]; then
+        pass "the generator answers ${name} with usage, exit 2"
+    else
+        fail "the generator did not answer ${name} with usage (exit ${rc}): ${err}"
+    fi
+}
+usage_case 'an empty output argument' '' "${GITLEAKS}"
+usage_case 'no arguments'
+usage_case 'three arguments' "${WORK}/out/j.toml" "${GITLEAKS}" extra
 if [ "$(stat -c %a -- "${FLEET}")" = 644 ]; then
     pass 'the fleet config is mode 644, readable by a non-root gate'
 else

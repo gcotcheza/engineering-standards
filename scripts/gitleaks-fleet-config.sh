@@ -17,8 +17,12 @@ BIN=${2:-$(command -v gitleaks)}
 OUT_DIR=$(dirname -- "${OUT}")
 OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"
 [ -f "${BIN}" ] || refuse "no gitleaks binary at [${BIN}]"
-where=$(cd -P -- "${OUT_DIR}" && LC_ALL=C env -u GIT_DIR -u GIT_WORK_TREE -u GIT_CEILING_DIRECTORIES git rev-parse --is-inside-work-tree 2>&1)
-[[ ${where} == *'not a git repository'* ]] || refuse "the output dir is inside a git tree, or git could not say it is not: [${OUT_DIR}]"
+dir=${OUT_DIR}
+while :; do
+    if [ -e "${dir}/.git" ] || [ -L "${dir}/.git" ]; then refuse "the output dir is inside a git work tree: [${dir:-/}]"; fi
+    [[ ${dir} == */* ]] || break
+    dir=${dir%/*}
+done
 rm -f -- "${OUT}" || refuse "cannot remove an old output at [${OUT}]"
 TMP=$(mktemp -- "${OUT}.XXXXXX") || refuse "cannot write beside [${OUT}]"
 trap 'rm -f -- "${TMP}"' EXIT

@@ -7,10 +7,15 @@ gf-strip-yocto@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@text = swap(text, YO
 gf-strip-anchor@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@text = swap(text, UNANCHORED, ANCHORED, 1, "the unanchored true|false|null global regex")@@
 gf-text-pin@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if start < 0 or end < 0 or sha(raw[start:end]) != TEXT_PIN: refuse("no 8.30.1 default config text in %s (a marker is missing or its sha256 is not %s)" % (sys.argv[1], TEXT_PIN))@@
 gf-output-pin@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if sha(out) != OUT_PIN: refuse("the output sha256 is %s, not the pinned %s" % (sha(out), OUT_PIN))@@
-gf-work-tree@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@[[ ${where} == *'not a git repository'* ]] || refuse "the output dir is inside a git tree, or git could not say it is not: [${OUT_DIR}]"@@
+gf-work-tree@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@    if [ -e "${dir}/.git" ] || [ -L "${dir}/.git" ]; then refuse "the output dir is inside a git work tree: [${dir:-/}]"; fi@@
+gf-walk-parents@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@    [[ ${dir} == */* ]] || break@@    break
+gf-walk-symlink@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@    if [ -e "${dir}/.git" ] || [ -L "${dir}/.git" ]; then refuse "the output dir is inside a git work tree: [${dir:-/}]"; fi@@    if [ -e "${dir}/.git" ]; then refuse "the output dir is inside a git work tree: [${dir:-/}]"; fi
 gf-absolute-out-dir@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"@@
 gf-out-dir-refusal@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"@@OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P)
-gf-git-env@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@where=$(cd -P -- "${OUT_DIR}" && LC_ALL=C env -u GIT_DIR -u GIT_WORK_TREE -u GIT_CEILING_DIRECTORIES git rev-parse --is-inside-work-tree 2>&1)@@where=$(cd -P -- "${OUT_DIR}" && LC_ALL=C git rev-parse --is-inside-work-tree 2>&1)
+gf-cdpath@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@OUT_DIR=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"@@OUT_DIR=$(cd -P -- "${OUT_DIR}" && pwd -P) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"
 gf-old-output@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@rm -f -- "${OUT}" || refuse "cannot remove an old output at [${OUT}]"@@
 gf-usage@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi@@
+gf-usage-none@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi@@if [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi
+gf-usage-many@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi@@if [ "$#" -lt 1 ] || [ -z "$1" ]; then usage; fi
+gf-usage-empty@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi@@if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then usage; fi
 gf-mode-644@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@chmod 644 -- "${TMP}" || refuse "cannot set mode 644 on [${TMP}]"@@

@@ -24,9 +24,9 @@ default text gitleaks embeds in its own binary, so the extraction needs no netwo
 text's sha256 is 8.30.1's (e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf, pinned on
 the text, never on a binary, since host and image binaries differ around the same text), strips each block
 by the block's own text in its own step, and refuses unless the result's sha256 is the pinned output
-(a39a3c678cd72923fe79a5e1266a851f6d1d4119386a6f6b584334f15154e94d). It refuses an output path inside a git
-work tree, checked on the dir made absolute with CDPATH empty and with GIT_DIR, GIT_WORK_TREE and
-GIT_CEILING_DIRECTORIES unset, since a CDPATH or a GIT_DIR each let an output into a tree. It removes any
+(a39a3c678cd72923fe79a5e1266a851f6d1d4119386a6f6b584334f15154e94d). It refuses when the output dir, made
+absolute with CDPATH empty, or any parent up to / holds an entry named .git of any type, without asking
+git, so no GIT_* variable or git error message can let an output into a tree. It removes any
 older output first, and every refusal leaves no output file behind. There is no fallback to the default
 config: a gate whose generation is refused fails. `scripts/gitleaks-fleet-config-test.sh` generates into a temp
 dir, proves each refusal, and proves the result reports a key in every path class and value shape the
