@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-08 — fleet-budget reads a conf value without sed (the standard is unchanged and VERSION is not bumped)
+**Card 1781.** `conf_get` in `scripts/fleet-budget.sh` cut the key and the padding with a sed script that
+carried the key as `$1`, an expansion inside a sed program; cred-guard card 1236 will refuse that shape. It
+now cuts at the first `=` and strips leading and trailing whitespace with bash parameter expansion, and its
+output is unchanged (14400 raw lines compared, none differ). `scripts/fleet-budget-test.sh` adds cases 5e–5h:
+sed metacharacters, a padded value, an indented key and a value holding `=`. The `grep -aE` that finds the
+line still carries `$1`; the callers pass literal keys only.
+
 ## 2026-12-04 — W11: held items are repeated only in replies to Ghie (VERSION 2026-12-04)
 **Card 1678** (Ghie, 2026-12-04, relayed by the advisor). W11's check told a holding session to open every
 reply to Ghie with each unacknowledged item, and sessions repeated the list in every turn, including turns a

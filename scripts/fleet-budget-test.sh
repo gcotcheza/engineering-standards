@@ -92,6 +92,27 @@ printf 'FIVE_HOUR_MAX=1000\n' >"${WORK}/conf"
 meter 10 10 10; run
 equals  'case 5d: a conf value over 100 holds' "${OUT}" 'hold conf unreadable: FIVE_HOUR_MAX'
 equals  'case 5d: exit code' "${RC}" 1
+
+# --- 5e. sed metacharacters in a value are data: hold, as before card 1781 -----
+printf '%s\n' 'FIVE_HOUR_MAX = 5/&\1|;e' >"${WORK}/conf"
+meter 10 10 10; run
+equals  'case 5e: a value of sed metacharacters holds' "${OUT}" 'hold conf unreadable: FIVE_HOUR_MAX'
+equals  'case 5e: exit code' "${RC}" 1
+
+# --- 5f. padding around a value is stripped -------------------------------------
+printf 'FIVE_HOUR_MAX=  40  \n' >"${WORK}/conf"
+meter 10 10 10; run
+equals  'case 5f: FIVE_HOUR_MAX=  40   (padded) is read as 40' "${OUT}" 'ok 5h 10%/40 week-all 10%/60 week-fable 10%/60'
+
+# --- 5g. leading spaces and tabs before the key ---------------------------------
+printf ' \t FIVE_HOUR_MAX = 30\n' >"${WORK}/conf"
+meter 10 10 10; run
+equals  'case 5g: an indented key is read' "${OUT}" 'ok 5h 10%/30 week-all 10%/60 week-fable 10%/60'
+
+# --- 5h. only the first = is cut: 4=0 stays 4=0 and holds -----------------------
+printf 'FIVE_HOUR_MAX = 4=0\n' >"${WORK}/conf"
+meter 10 10 10; run
+equals  'case 5h: a value holding = holds' "${OUT}" 'hold conf unreadable: FIVE_HOUR_MAX'
 : >"${WORK}/conf"
 
 # --- 6. no Fable meter in the response -> unreadable, hold ---------------------
