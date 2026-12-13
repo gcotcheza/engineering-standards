@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-08 — decisions-check and fleet-budget read their input without an expanded sed script or a fed python (the standard is unchanged and VERSION is not bumped)
+The cred-guard cards #159 and 1763 refuse a sed whose script holds an expansion and a python fed code-capable
+stdin. `scripts/decisions-check.sh` now reads a continued pointer line with `mapfile` (cleared before each read,
+so a file it cannot open ends the list as before), with cases 28 and 29; `scripts/fleet-budget.sh` passes the
+meter file to python as an argument. Output is unchanged; both guards allow the new scripts.
+
 ## 2026-12-04 — W11: held items are repeated only in replies to Ghie (VERSION 2026-12-04)
 **Card 1678** (Ghie, 2026-12-04, relayed by the advisor). W11's check told a holding session to open every
 reply to Ghie with each unacknowledged item, and sessions repeated the list in every turn, including turns a
