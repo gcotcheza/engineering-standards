@@ -1,0 +1,4 @@
+#!/bin/sh
+# git, but worktree list drops every HEAD line.
+case " $* " in *" worktree list "*) git "$@" | grep -v "^HEAD " ; exit 0 ;; esac
+exec git "$@"

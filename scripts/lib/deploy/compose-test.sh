@@ -5,6 +5,8 @@
 # shellcheck disable=SC2016
 # shellcheck source-path=SCRIPTDIR source=compose-fixture.sh
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/compose-fixture.sh"
+# shellcheck source-path=SCRIPTDIR source=driver-copy.sh
+. "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/driver-copy.sh"
 
 cfx clean
 crun "${INIT}; deploy_compose up -d; deploy_compose exec -T app true"
@@ -89,7 +91,7 @@ cfx sha-moved
 crun "deploy_compose_init 2222222222222222222222222222222222222222"
 contains 'pieces: compose files exported at another sha refuse' "${OUT}" "REFUSED: the compose files were exported at ${COMPOSE_SHA}, not the merge 2222222222222222222222222222222222222222 this deploy lands."
 cfx run-mode-direct; rm -rf "${CRUN}/compose"
-OUT="$(bash -- "${CRUN}/scripts/lib/deploy/compose.sh" run "${CROOT}" "${CF}/bin/docker" "${CENV}" docker-compose.yml -- up -d 2>&1)"
+OUT="$(FAKE_CASE="${CF}" bash -- "${CRUN}/scripts/lib/deploy/compose.sh" run "${CROOT}" "${CDOCKER}" "${CENV}" docker-compose.yml -- up -d 2>&1)"
 contains 'pieces: run mode checks the pieces itself' "${OUT}" "REFUSED: ${CRUN}/compose is missing"
 equals 'pieces: and calls no docker' "$(cat "${CF}/bin/argv" 2>/dev/null)" ''
 
@@ -261,12 +263,7 @@ rg() { /usr/bin/git -C "${CROOT}" -c user.name=t -c user.email=t@t "$@"; }
 real_git() { # name; CROOT becomes a repo at one commit, export-sha that commit
     cfx "real-$1"
     rm -rf -- "${CROOT:?}/.git"
-    cat >"${CF}/bin/git-as" <<'SH'
-#!/bin/sh
-printf 'git-as %s\n' "$*" >>"$(dirname "$0")/argv"
-shift
-exec /usr/bin/git "$@"
-SH
+    CGITAS="${SCRIPT_DIR}/test-bin/real-git/git-as"
     printf 'merged\n' >"${CROOT}/app.php"
     rg init -q -b main && rg add app.php docker docker-compose.yml .env && rg commit -qm merge && rg rev-parse HEAD >"${CRUN}/export-sha" && RINIT="deploy_compose_init $(cat "${CRUN}/export-sha")"
 }
@@ -314,11 +311,18 @@ contains 'plain: a regular HEAD still reaches git-as and up' "${ARGV}" "git-as d
 
 # B4: a value from the app's .env is read as the app user, never through root's eyes.
 if root_only_case 'env value: read as the app user (sudo)'; then
-    cfx env-value; chown -R nobody "${CF}/www"; chmod 711 "${WORK}" "${CF}"
-    printf 'APP_URL=https://demo.invalid\n' >"${CROOT}/.env"; chown nobody "${CROOT}/.env"
+    env_link_root_only() { as_nobody rm -f -- "${CROOT}/.env" && as_nobody ln -s -- "${CF}/root-only" "${CROOT}/.env"; }
+    cfx env-value; printf 'APP_URL=https://demo.invalid\n' >"${CROOT}/.env"
+    canary_dir "${WORK}/canary-env" .env; CANARY_BEFORE="$(canary "${WORK}/canary-env")"
+    # The window opens at the hand-over and closes just before the first read: any root write between lands in the canary.
+    chown -R nobody "${CF}/www"; chmod 711 "${WORK}" "${CF}"; swap_in "${CROOT}" "${WORK}/canary-env" || fail 'env value: the swap happened'
+    env_link_root_only 2>/dev/null
+    swap_out "${CROOT}"
+    equals 'env value: nothing root writes after the hand-over goes through the app tree' "$(canary "${WORK}/canary-env")" "${CANARY_BEFORE}"
     crun 'printf "VAL=%s\n" "$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL)"'
     contains 'env value: read as the app user' "${OUT}" 'VAL=https://demo.invalid'
-    rm -f "${CROOT}/.env"; printf 'APP_URL=root-only\n' >"${CF}/root-only"; chmod 600 "${CF}/root-only"; ln -s "${CF}/root-only" "${CROOT}/.env"
+    printf 'APP_URL=root-only\n' >"${CF}/root-only"; chmod 600 "${CF}/root-only"
+    env_link_root_only || fail 'env value: nobody could not link its .env to the root-only file'
     crun 'printf "VAL=%s\n" "$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL)"'
     contains 'env value: a link to a root-only file refuses' "${OUT}" "REFUSED: ${CROOT}/.env could not be read as nobody (sudo)"
     absent 'env value: and never its content' "${OUT}" 'root-only'
@@ -416,44 +420,44 @@ crun "${INIT}; deploy_compose up -d"
 contains 'binds up: the policy at up reads the same list' "${ARGV}" "--env-file ${CENV} up -d"
 
 drun() { # direct run mode, as a job's text calls it
-    OUT="$(${C_TIMEOUT:+timeout "${C_TIMEOUT}"} env -i PATH=/usr/bin:/bin FLEET_DEPLOY_REPO=gcotcheza/demo ${C_UID:+DEPLOY_ROOT_UID=${C_UID}} bash -- "${CRUN}/scripts/lib/deploy/compose.sh" "$@" 2>&1)"
+    OUT="$(timeout "${C_TIMEOUT:-0}" env -i PATH=/usr/bin:/bin FAKE_CASE="${CF}" FLEET_DEPLOY_REPO=gcotcheza/demo DEPLOY_ROOT_UID="${C_UID:+${C_UID}}" bash -- "${CRUN}/scripts/lib/deploy/compose.sh" "$@" 2>&1)"
     ARGV="$(cat "${CF}/bin/argv" 2>/dev/null)"
 }
 cfx direct-ok
-drun run "${CROOT}" "${CF}/bin/docker" "${CENV}" docker-compose.yml -- ps
+drun run "${CROOT}" "${CDOCKER}" "${CENV}" docker-compose.yml -- ps
 contains 'direct: a well-formed run reaches docker' "${ARGV}" "--env-file ${CENV} ps"
 cfx direct-argnum
-drun walk "${CROOT}" "${CF}/bin/docker" "${CENV}" docker-compose.yml -- ps
+drun walk "${CROOT}" "${CDOCKER}" "${CENV}" docker-compose.yml -- ps
 contains 'direct: a first word other than run is refused' "${OUT}" 'REFUSED: compose.sh runs only as:'
 equals 'direct: and calls no docker (run word)' "${ARGV}" ''
 cfx direct-dashdash
-drun run "${CROOT}" "${CF}/bin/docker" "${CENV}" docker-compose.yml ps
+drun run "${CROOT}" "${CDOCKER}" "${CENV}" docker-compose.yml ps
 contains 'direct: no -- before the compose arguments is refused' "${OUT}" 'REFUSED: compose.sh run has no -- before the compose arguments'
-cfx direct-docker-word; cp "${CF}/bin/docker" "${CF}/bin/dock er"
+cfx direct-docker-word; cp "${CDOCKER}" "${CF}/bin/dock er"
 drun run "${CROOT}" "${CF}/bin/dock er" "${CENV}" docker-compose.yml -- ps
 contains 'direct: a docker command that is not one word is refused' "${OUT}" 'REFUSED: the docker command is not one plain word'
 equals 'direct: and calls no docker (docker word)' "${ARGV}" ''
 cfx direct-root-link; mkdir -p "${CF}/alt"; ln -s "${CROOT}" "${CF}/alt/demo"
-drun run "${CF}/alt/demo" "${CF}/bin/docker" "${CENV}" docker-compose.yml -- ps
+drun run "${CF}/alt/demo" "${CDOCKER}" "${CENV}" docker-compose.yml -- ps
 contains 'direct: a ROOT reached through a symlink is refused' "${OUT}" "REFUSED: ROOT '${CF}/alt/demo' is not a plain absolute directory"
 equals 'direct: and calls no docker (ROOT)' "${ARGV}" ''
 cfx direct-env-word; mkdir -m 700 "${CF}/app env"; cp -p "${CENV}" "${CF}/app env/demo.env"
-drun run "${CROOT}" "${CF}/bin/docker" "${CF}/app env/demo.env" docker-compose.yml -- ps
+drun run "${CROOT}" "${CDOCKER}" "${CF}/app env/demo.env" docker-compose.yml -- ps
 contains 'direct: an env file path that is not one word is refused' "${OUT}" "REFUSED: the env file path '${CF}/app env/demo.env' is not one plain word"
 equals 'direct: and calls no docker (env word)' "${ARGV}" ''
 cfx direct-env-name; cp -p "${CENV}" "${CF}/app-env/other.env"
-drun run "${CROOT}" "${CF}/bin/docker" "${CF}/app-env/other.env" docker-compose.yml -- ps
+drun run "${CROOT}" "${CDOCKER}" "${CF}/app-env/other.env" docker-compose.yml -- ps
 contains 'direct: an env file not named after ROOT is refused' "${OUT}" "REFUSED: ${CF}/app-env/other.env is not named after ${CROOT}"
 equals 'direct: and calls no docker (env name)' "${ARGV}" ''
 cfx init-docker-glob
-crun "DOCKER='${CF}/bin/docke?'; ${INIT}; deploy_compose ps"
-contains 'init: a DOCKER that is not one word (a glob) is refused' "${OUT}" "REFUSED: DOCKER '${CF}/bin/docke?' is not one plain word."
+crun "DOCKER='${SCRIPT_DIR}/test-bin/compose/docke?'; ${INIT}; deploy_compose ps"
+contains 'init: a DOCKER that is not one word (a glob) is refused' "${OUT}" "REFUSED: DOCKER '${SCRIPT_DIR}/test-bin/compose/docke?' is not one plain word."
 equals 'init: and calls no docker (DOCKER)' "${ARGV}" ''
 # 2026-10-11.1: a sudo that runs its command as the caller, so the plain-file check runs unprivileged too.
 env_plain_case() { # name, setup in CROOT
-    cfx "env-plain-$1"; printf '#!/bin/sh\nshift 4\nexec "$@"\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
+    cfx "env-plain-$1"
     (cd "${CROOT}" && eval "$2")
-    C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin" C_TIMEOUT=30
+    C_EXTRA="PATH=${SCRIPT_DIR}/test-bin/sudo-as-caller:/usr/bin:/bin" C_TIMEOUT=30
     crun 'v=$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL) || printf "RC=%s\n" "$?"; printf "VAL=[%s]\n" "${v:-}"'
     equals "env plain $1: not waited on" "$(grep -c '^RC=1$' <<<"${OUT}")" 1
     contains "env plain $1: refused with no value" "${OUT}" "REFUSED: ${CROOT}/.env could not be read as nobody (sudo), so no value is guessed"
@@ -461,21 +465,21 @@ env_plain_case() { # name, setup in CROOT
 }
 env_plain_case fifo 'rm .env; mkfifo .env'
 env_plain_case link 'printf "APP_URL=https://linked.invalid\n" >linked; rm .env; ln -s linked .env'
-cfx env-plain-regular; printf '#!/bin/sh\nshift 4\nexec "$@"\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
+cfx env-plain-regular
 printf 'APP_URL=https://demo.invalid\n' >"${CROOT}/.env"
-C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin"
+C_EXTRA="PATH=${SCRIPT_DIR}/test-bin/sudo-as-caller:/usr/bin:/bin"
 crun 'printf "VAL=%s\n" "$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL)"'
 contains 'env plain: a regular .env is still read' "${OUT}" 'VAL=https://demo.invalid'
 # The key on line 1 of a .env past the pipe buffer: grep -m1 quit early, SIGPIPEd printf, and under
 # pipefail the read failed (card 934). A missing key keeps today's status: 1 under pipefail, no value.
-cfx env-value-big; printf '#!/bin/sh\nshift 4\nexec "$@"\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
+cfx env-value-big
 { printf 'APP_URL=https://demo.invalid\n'; printf 'FILLER=%0100d\n' {1..5000}; } >"${CROOT}/.env"
-C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin"
+C_EXTRA="PATH=${SCRIPT_DIR}/test-bin/sudo-as-caller:/usr/bin:/bin"
 crun 'set -o pipefail; for k in APP_URL NO_SUCH_KEY; do v=$(DEPLOY_APP_USER=nobody deploy_app_env_value "$k"); printf "%s RC=%s VAL=[%s]\n" "$k" "$?" "$v"; done'
 contains 'env value: a key on line 1 of a big .env is read under pipefail' "${OUT}" 'APP_URL RC=0 VAL=[https://demo.invalid]'
 contains 'env value: a missing key in a big .env is 1 with no value under pipefail' "${OUT}" 'NO_SUCH_KEY RC=1 VAL=[]'
-cfx env-value-sudo-fails; printf '#!/bin/sh\nexit 1\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
-C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin"
+cfx env-value-sudo-fails
+C_EXTRA="PATH=${SCRIPT_DIR}/test-bin/sudo-fails:/usr/bin:/bin"
 crun 'v=$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL) || printf "RC=%s\n" "$?"; printf "VAL=[%s]\n" "${v:-}"'
 contains 'env value: a failed sudo refuses on stderr' "${OUT}" "REFUSED: ${CROOT}/.env could not be read as nobody (sudo), so no value is guessed"
 contains 'env value: and returns 1 with no value' "${OUT}" $'RC=1\nVAL=[]'
@@ -506,9 +510,11 @@ policy_case network_ipam '.networks = {n: {ipam: {config: [{subnet: "10.0.0.0/8"
 policy_case allow_value '.services.app.security_opt = ["apparmor:unconfined"]' 'compose app sets security_opt,'
 
 # The project is the app root names (FLEET_DEPLOY_REPO), forced with -p; volume and network names carry its prefix.
-C_RUNDIR=run.Ab12Cd34 cfx export-dir
+CRUN="${CF}/run.Ab12Cd34"
+cfx export-dir
 crun "${INIT}; deploy_compose up -d"
 contains 'export dir: the project is the app, not the run.* directory the files sit in' "${ARGV}" "compose --project-directory ${CROOT} -p demo -f ${CF}/run.Ab12Cd34/compose/docker-compose.yml --env-file ${CENV} up -d"
+CRUN="${CF}/run"
 cfx repo-other
 C_EXTRA='FLEET_DEPLOY_REPO=gcotcheza/other'
 crun "${INIT}"
@@ -596,7 +602,7 @@ empty_case() { # name, setup, calls: an empty or blank config answer refuses, an
 }
 empty_case first 'touch "${CF}/bin/config-empty"' "${INIT}"
 empty_case first_blank 'printf " \n\t\n" >"${CF}/config.json"' "${INIT}"
-empty_case first_at_up ':' "${INIT}"'; touch "$(dirname "$C_DOCKER")/config-empty"; deploy_compose up -d'
+empty_case first_at_up ':' "${INIT}"'; touch "$FAKE_CASE/bin/config-empty"; deploy_compose up -d'
 empty_case raw ': >"${CF}/raw.json"' "${INIT}"
 empty_case raw_blank 'printf " \n\t\n" >"${CF}/raw.json"' "${INIT}"
 cfx envkeys-unreadable
@@ -624,24 +630,33 @@ equals 'compose: and exits 0 (dash path)' "${RC}" 0
 
 # --- card 1031: a compose call running artisan config:cache or optimize leaves the cached config owner-only ---
 hcall() { # hcall ARGS…: a direct run of compose ARGS; OUT ends with RC=, CACHE_MODE is the cache's mode after it
-    OUT="$(env -i PATH=/usr/bin:/bin FLEET_DEPLOY_REPO=gcotcheza/demo ${C_UID:+DEPLOY_ROOT_UID=${C_UID}} \
-        bash -- "${CRUN}/scripts/lib/deploy/compose.sh" run "${CROOT}" "${CF}/bin/docker" "${CENV}" docker-compose.yml -- "$@" 2>&1; printf 'RC=%s\n' "$?")"
-    CACHE_MODE="$(stat -c %a -- "${CROOT}/bootstrap/cache/config.php" 2>&1)"
+    OUT="$(env -i PATH=/usr/bin:/bin FAKE_CASE="${CF}" FLEET_DEPLOY_REPO=gcotcheza/demo DEPLOY_ROOT_UID="${C_UID:+${C_UID}}" \
+        bash -- "${CRUN}/scripts/lib/deploy/compose.sh" run "${CROOT}" "${CDOCKER}" "${CENV}" docker-compose.yml -- "$@" 2>&1; printf 'RC=%s\n' "$?")"
+    CACHE_MODE="$(cache_mode 2>&1)"
 }
-hfx() { # hfx NAME MODE: a fixture whose app tree holds a cached config at MODE, owned by nobody when root builds it
+cache_mode() { # once root has handed the app tree to nobody, the mode is read as nobody
+    if [ "$(id -u)" = 0 ] && [ "$(stat -c %u -- "${CROOT}")" != 0 ]; then as_nobody /usr/bin/stat -c %a -- "${CROOT}/bootstrap/cache/config.php"
+    else stat -c %a -- "${CROOT}/bootstrap/cache/config.php"; fi
+}
+hfx() { # hfx NAME MODE [root [CANARY]]: a fixture whose app tree holds a cached config at MODE; root hands the tree to
+    # nobody deepest first, and with root the cached config stays root's; CANARY opens a swap window at the hand-over
     cfx "cache-$1"
     mkdir -p "${CROOT}/bootstrap/cache"
     printf '<?php return [];\n' >"${CROOT}/bootstrap/cache/config.php"
     chmod "$2" "${CROOT}/bootstrap/cache/config.php"
-    [ "$(id -u)" != 0 ] || chown -R nobody:nogroup "${CROOT}/bootstrap"
-    [ "$(id -u)" != 0 ] || { chown nobody:nogroup "${CROOT}"; chmod 711 "${WORK}"; }
+    [ -z "${4:-}" ] || { canary_dir "$4" cache/config.php; CANARY_BEFORE="$(canary "$4")"; }
+    if [ "$(id -u)" = 0 ]; then
+        [ "${3:-}" = root ] || chown -h nobody:nogroup "${CROOT}/bootstrap/cache/config.php"
+        chown -h nobody:nogroup "${CROOT}/bootstrap/cache" "${CROOT}/bootstrap" "${CROOT}"; chmod 711 "${WORK}"
+        [ -z "${4:-}" ] || swap_in "${CROOT}/bootstrap" "$4" || fail "cache: the swap happened ($1)"
+    fi
 }
 hfx cc 644; hcall exec -T app php artisan config:cache
 equals 'cache: exec artisan config:cache leaves the cache' "${CACHE_MODE}" 600
 contains 'cache: and exits 0' "${OUT}" 'RC=0'
 absent 'cache: and says nothing of a missed config:cache' "${OUT}" 'NOTE: compose'
 hfx opt 755; crun "${INIT}; deploy_compose run --rm --no-deps -T app php artisan optimize"
-equals 'cache: run artisan optimize, through deploy_compose, leaves the cache' "$(stat -c %a -- "${CROOT}/bootstrap/cache/config.php")" 600
+equals 'cache: run artisan optimize, through deploy_compose, leaves the cache' "$(cache_mode)" 600
 equals 'cache: and that deploy exits 0' "${RC}" 0
 # Apps that never run config:cache (orbit, memento, …) and gate trees hold no config.php.
 cfx cache-nodir; hcall exec -T app php artisan migrate --force
@@ -698,10 +713,16 @@ hfx dockerfails 644; : >"${CF}/bin/exec-fails"; hcall exec -T app php artisan co
 contains "cache: a failed config:cache keeps docker's exit code" "${OUT}" 'RC=3'
 equals 'cache: and the cache is left as it was' "${CACHE_MODE}" 644
 if root_only_case 'cache: a root-owned cache fails the call'; then
-    hfx rootowned 644; chown root:root "${CROOT}/bootstrap/cache/config.php"; hcall exec -T app php artisan config:cache
+    hfx rootowned 644 root "${WORK}/canary-owned"
+    swap_out "${CROOT}/bootstrap"
+    equals 'cache: nothing root writes after the hand-over goes through bootstrap (root-owned)' "$(canary "${WORK}/canary-owned")" "${CANARY_BEFORE}"
+    hcall exec -T app php artisan config:cache
     contains 'cache: a root-owned cache is refused' "${OUT}" 'REFUSED: config_cache_private: root owns'
     contains 'cache: and the call exits 1' "${OUT}" 'RC=1'
-    hfx rootmissed 644; chown root:root "${CROOT}/bootstrap/cache/config.php"; hcall exec -T app php artisan migrate --force
+    hfx rootmissed 644 root "${WORK}/canary-missed"
+    swap_out "${CROOT}/bootstrap"
+    equals 'cache: nothing root writes after the hand-over goes through bootstrap (root-missed)' "$(canary "${WORK}/canary-missed")" "${CANARY_BEFORE}"
+    hcall exec -T app php artisan migrate --force
     contains 'cache: a root-owned cache after any call is refused' "${OUT}" 'REFUSED: config_cache_private: root owns'
     contains 'cache: and that call exits 1' "${OUT}" 'RC=1'
 fi

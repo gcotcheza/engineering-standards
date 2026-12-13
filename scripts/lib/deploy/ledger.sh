@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-01.3 sha256:8d4a69bba0c413d6a4471963702cde5fbbc8d00179011a995cbff26bb28ef2d4
+# fleet-deploy-lib 2026-12-04 sha256:b740176ac5fae65b781c3d0a652ab0a15e1404dd9331f7393710c3edc5c4bc62
 # shellcheck shell=bash
 # One line per gate run: <sha> <ci|e2e> <utc> <rc> <log> <tree|->. ci.sh and e2e.sh write it,
 # gated reads it, and the commit GATE_SHA names is refused unless it holds the rows its test
@@ -181,27 +181,26 @@ test_scope_of() {
             SCOPE_WHY="GATE_BASE is ${sha:0:7} itself, so nothing shows what deploys and every path is UI"
             return 0
         fi
-        if ! deploy_git_or_refuse $GIT merge-base --is-ancestor "$GATE_BASE" "$sha" 2>/dev/null; then
+        if ! deploy_live_git deploy_git_or_refuse "$GIT" merge-base --is-ancestor "$GATE_BASE" "$sha" 2>/dev/null; then
             SCOPE_WHY="GATE_BASE ${GATE_BASE:0:7} is not an ancestor of ${sha:0:7}, so every path is UI"
             return 0
         fi
         live=$GATE_BASE
-    elif deploy_git_or_refuse $GIT rev-parse HEAD 2>/dev/null; then
+    elif deploy_live_git deploy_git_or_refuse "$GIT" rev-parse HEAD 2>/dev/null; then
         live=$DEPLOY_GIT_OUT
     else
         SCOPE_WHY="git could not name the checkout's HEAD, so every path is UI"
         return 0
     fi
-    # shellcheck disable=SC2086
-    if ! deploy_git_or_refuse $GIT diff --no-ext-diff --no-textconv --no-renames --ignore-submodules=none --raw --no-abbrev "$live" "$sha" 2>/dev/null; then
+    if ! deploy_live_git deploy_git_or_refuse "$GIT" diff --no-ext-diff --no-textconv --no-renames --ignore-submodules=none --raw --no-abbrev "$live" "$sha" 2>/dev/null; then
         SCOPE_WHY="git could not list what ${sha:0:7} changes on ${live:0:7}, so every path is UI"
     elif raw=$DEPLOY_GIT_OUT; paths=$(cut -s -f2- <<<"$raw") \
         && links=$(awk -F'\t' '!f && $1 ~ /^:(120000|160000) |^:[0-7]+ (120000|160000) / { f = $2 } END { printf "%s", f }' <<<"$raw") \
         && [ -n "$links" ]; then
         SCOPE_WHY="symlink or submodule: $links, so every path is UI"
-    elif ! deploy_git_or_refuse $GIT cat-file -e "$sha:$TEST_SCOPE_FILE" 2>/dev/null; then
+    elif ! deploy_live_git deploy_git_or_refuse "$GIT" cat-file -e "$sha:$TEST_SCOPE_FILE" 2>/dev/null; then
         SCOPE_WHY="${sha:0:7} declares no $TEST_SCOPE_FILE, so every path is UI"
-    elif ! deploy_git_or_refuse $GIT show "$sha:$TEST_SCOPE_FILE" 2>/dev/null; then
+    elif ! deploy_live_git deploy_git_or_refuse "$GIT" show "$sha:$TEST_SCOPE_FILE" 2>/dev/null; then
         SCOPE_WHY="git could not read ${sha:0:7}:$TEST_SCOPE_FILE, so every path is UI"
     else
         decl=$DEPLOY_GIT_OUT
@@ -248,14 +247,16 @@ github_e2e_api() {
         --arg suite "$suite" --arg w "$GITHUB_E2E_W" --arg r "$GITHUB_E2E_R" "$prog" <<<"$json"
 }
 
+# Hashed inside the bounded call: read back through a variable, a blob loses its trailing newlines.
+# shellcheck disable=SC2016
+github_e2e_blob_sum() { deploy_git_or_refuse bash -c '"$@" 2>/dev/null | sha256sum' _ "$@"; }
+
 github_e2e_same_tree() {
     local a
     [ -n "$2" ] || return 1
-    # shellcheck disable=SC2086
-    deploy_git_or_refuse $GIT rev-parse --verify -q "$1^{tree}" 2>/dev/null || return 1
+    deploy_live_git deploy_git_or_refuse "$GIT" rev-parse --verify -q "$1^{tree}" 2>/dev/null || return 1
     a=$DEPLOY_GIT_OUT
-    # shellcheck disable=SC2086
-    deploy_git_or_refuse $GIT rev-parse --verify -q "$2^{tree}" 2>/dev/null || return 1
+    deploy_live_git deploy_git_or_refuse "$GIT" rev-parse --verify -q "$2^{tree}" 2>/dev/null || return 1
     [ "$a" = "$DEPLOY_GIT_OUT" ]
 }
 
@@ -294,12 +295,9 @@ github_e2e() {
     github_e2e_same_tree "$3" "$merge" || merge=''
     for target in "$4 $3" ${merge:+"merge $merge"}; do
         read -r GITHUB_E2E_WHAT GITHUB_E2E_SHA <<<"$target"
-        # shellcheck disable=SC2086
-        deploy_git_or_refuse $GIT rev-parse --verify -q "$GITHUB_E2E_SHA:$GITHUB_E2E_W" 2>/dev/null || { GH_E2E_WHY="${GITHUB_E2E_SHA:0:7} has no $GITHUB_E2E_W"; return 1; }
+        deploy_live_git deploy_git_or_refuse "$GIT" rev-parse --verify -q "$GITHUB_E2E_SHA:$GITHUB_E2E_W" 2>/dev/null || { GH_E2E_WHY="${GITHUB_E2E_SHA:0:7} has no $GITHUB_E2E_W"; return 1; }
         blob=$DEPLOY_GIT_OUT
-        # Hashed inside the bounded call: read back through a variable, a blob loses its trailing newlines.
-        # shellcheck disable=SC2016,SC2086
-        deploy_git_or_refuse bash -c '"${@:2}" cat-file blob "$1" 2>/dev/null | sha256sum' _ "$blob" $GIT || :
+        deploy_live_git github_e2e_blob_sum "$GIT" cat-file blob "$blob" || :
         sum=$DEPLOY_GIT_OUT
         [ "${sum%% *}" = "$GITHUB_E2E_WSUM" ] || { GH_E2E_WHY="$GITHUB_E2E_W at ${GITHUB_E2E_SHA:0:7} is not the workflow root pinned in W_SHA256"; return 1; }
         lines=$(github_e2e_api "$tok" "$GITHUB_E2E_CHECKS_JQ" '' "repos/$GITHUB_E2E_R/commits/$GITHUB_E2E_SHA/check-runs" -f check_name="$GITHUB_E2E_N" -f filter=all -f per_page=100) || rc=$?
@@ -348,8 +346,7 @@ gated() {
             verdict="NOT GREEN $what ${sha:0:7}: no gate ledger at $LEDGER"
             refusal="no gate ledger at $LEDGER, so no head was ever gated on this box."
         else
-            # shellcheck disable=SC2086
-            if deploy_git_or_refuse $GIT rev-parse --verify -q "$sha^{tree}" 2>/dev/null; then tree=$DEPLOY_GIT_OUT; else tree=-; fi
+            if deploy_live_git deploy_git_or_refuse "$GIT" rev-parse --verify -q "$sha^{tree}" 2>/dev/null; then tree=$DEPLOY_GIT_OUT; else tree=-; fi
             for kind in $owed; do
                 # Newest wins: the last row for (sha, kind); with none, the last 6-field row for (tree, kind).
                 v=$(awk -v sha="$sha" -v kind="$kind" -v tree="$tree" \

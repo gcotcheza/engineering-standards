@@ -1,0 +1,11 @@
+#!/bin/sh
+# docker logging argv and COMPOSE_* to FAKE_CASE/bin; config answers FAKE_CASE's JSON unless a bin/ mark says otherwise.
+d=${FAKE_CASE:?}/bin
+printf '%s\n' "$*" >>"$d/argv"
+env | grep '^COMPOSE_' >>"$d/env"
+case " $* " in
+    *' --no-interpolate '*) [ ! -e "$d/raw-fails" ] || exit 1; cat "$FAKE_CASE/raw.json" ;;
+    *' config '*) [ ! -e "$d/config-empty" ] || exit 0; cat "$FAKE_CASE/config.json" ;;
+    *' exec '*) [ ! -e "$d/exec-fails" ] || exit 3 ;;
+esac
+exit 0

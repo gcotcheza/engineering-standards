@@ -35,12 +35,17 @@ exit "$rc"
 SH
 cat >"${BIN}/live-git" <<'SH'
 #!/bin/sh
-r=$1; shift; c=${r%/root}
+r=$1; shift; c=${r%/root} sub=$1
+skip=''
+for a; do
+    if [ -n "$skip" ]; then skip=''; continue; fi
+    case $a in --no-optional-locks) ;; -c) skip=1 ;; *) sub=$a; break ;; esac
+done
 [ ! -f "$c/live-off" ] || exit 1
-[ "$1" != fetch ] || [ ! -f "$c/land-before-live-fetch" ] || /usr/bin/git -C "$c/origin.git" update-ref refs/heads/main "$(cat "$c/land-before-live-fetch")"
-[ ! -f "$c/fail-live-$1" ] || exit 1
+[ "$sub" != fetch ] || [ ! -f "$c/land-before-live-fetch" ] || /usr/bin/git -C "$c/origin.git" update-ref refs/heads/main "$(cat "$c/land-before-live-fetch")"
+[ ! -f "$c/fail-live-$sub" ] || exit 1
 /usr/bin/git -C "$r" "$@"; rc=$?
-[ "$1" != fetch ] || [ ! -f "$c/land-after-live-fetch" ] || /usr/bin/git -C "$c/origin.git" update-ref refs/heads/main "$(cat "$c/land-after-live-fetch")"
+[ "$sub" != fetch ] || [ ! -f "$c/land-after-live-fetch" ] || /usr/bin/git -C "$c/origin.git" update-ref refs/heads/main "$(cat "$c/land-after-live-fetch")"
 exit "$rc"
 SH
 printf '%s\n' '#!/bin/sh' 'shift' 'exec /usr/bin/git "$@"' >"${BIN}/git-as"
@@ -121,7 +126,7 @@ judge() {
         MIRROR_URL="${CASE}/origin.git" MIRROR_GIT="${BIN}/mirror-git" MIRROR_HOME="${CASE}/home" GNUPG="${CASE}/gnupg" \
         GPG="${BIN}/gpg" SSH_KEY="${CASE}/key" WEBFLOW_FPR="${FPR}" FRESH_S=1800 CLOCK="printf %s ${NOW}" LEDGER="${CASE}/ledger" \
         DEPLOY_GIT_AS="${BIN}/git-as" DEPLOY_GITHUB_E2E_DIR="${WORK}/no-e2e" BY_HAND="${BY_HAND:-0}" PR='' CASE_DIR="${CASE}" \
-        ${GIT_TIMEOUT:+DEPLOY_GIT_TIMEOUT=${GIT_TIMEOUT}} \
+        DEPLOY_GIT_TIMEOUT="${GIT_TIMEOUT:+${GIT_TIMEOUT}}" \
         bash -c '. "$1/summary.sh" && . "$1/ledger.sh" && . "$1/judge.sh" || exit 9; '"${PRE:-}"'
             judge_main; printf "PINNED %s %s %s\n" "$MERGE_SHA" "$HEAD_SHA" "$PR"; '"${1:-}" _ "${WORK}/lib" 3>>"${WORK}/summary" 2>&1)
     RC=$?

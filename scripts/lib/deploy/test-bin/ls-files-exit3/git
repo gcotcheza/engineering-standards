@@ -1,0 +1,4 @@
+#!/bin/sh
+# git, but ls-files exits 3 and prints nothing.
+case " $* " in *" ls-files "*) exit 3 ;; esac
+exec git "$@"

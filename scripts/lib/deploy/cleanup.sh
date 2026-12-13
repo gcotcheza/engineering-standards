@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-01.3 sha256:d40e60731ec8149043e49695b30daff60f457bef7b5816a3af8ec824bb8b09ad
+# fleet-deploy-lib 2026-12-04 sha256:236092cd0c02e86bb3bb6eb8774a4ce05aaf7f297a1090ba4f7ec2c90e244cd0
 # shellcheck shell=bash
 
 # deploy_cleanup removes the worktrees and the scratch lanes of the one pull request
@@ -90,8 +90,7 @@ cleanup_rootfiles() {
 cleanup_envfiles() {
     local wt=$1 rc=0 out
     # A .env* name, or a file in a .env* folder, at any depth; none inside a vendor/ or node_modules/ folder.
-    # shellcheck disable=SC2086
-    deploy_git_bounded ${WT_GIT-} -C "$wt" -c core.fsmonitor=false ls-files -o -i --exclude-standard -- '.env*' ':(glob)**/.env*' ':(glob)**/.env*/**' \
+    deploy_live_git deploy_git_bounded "${WT_GIT-}" -C "$wt" ls-files -o -i --exclude-standard -- '.env*' ':(glob)**/.env*' ':(glob)**/.env*/**' \
         ':(glob,exclude)**/vendor/**' ':(glob,exclude)**/node_modules/**' 2>/dev/null || rc=$?
     out=$DEPLOY_GIT_OUT$DEPLOY_GIT_STDERR
     [ "$rc" = 0 ] || { cleanup_keep envfiles "$wt (ls-files exited ${rc}, so an ignored .env could not be ruled out)"; return 1; }
@@ -103,8 +102,7 @@ cleanup_envfiles() {
 # One only root could set (system scope) is root's own; any other keeps the tree (card 714).
 cleanup_filters() {
     local wt=$1 rc=0 scope key named=''
-    # shellcheck disable=SC2086
-    deploy_git_bounded ${WT_GIT-} -C "$wt" -c core.fsmonitor=false config --show-scope --get-regexp '^filter\..*\.(clean|process)$' 2>/dev/null || rc=$?
+    deploy_live_git_config deploy_git_bounded "${WT_GIT-}" -C "$wt" --show-scope --get-regexp '^filter\..*\.(clean|process)$' 2>/dev/null || rc=$?
     { [ -z "$DEPLOY_GIT_ERR" ] && { [ "$rc" = 0 ] || [ "$rc" = 1 ]; }; } \
         || { cleanup_keep filter "$wt (git config exited ${rc}, so a filter program could not be ruled out)"; return 1; }
     while IFS=$'\t' read -r scope key; do
@@ -146,8 +144,7 @@ cleanup_linked_preview() {
     local real=$1 rc=0 n=0 shown='' p r
     printf -v r '%q' "$real"
     # The owner's tree may set core.fsmonitor, which runs a program: every git call in a worktree forces it off.
-    # shellcheck disable=SC2086
-    deploy_git_bounded ${WT_GIT-} -C "$real" --no-optional-locks -c core.fsmonitor=false -c core.quotePath=true \
+    deploy_live_git deploy_git_bounded "${WT_GIT-}" -C "$real" -c core.quotePath=true \
         ls-files -o -i --exclude-standard --directory 2>/dev/null || rc=$?
     [ "$rc" = 0 ] || { say "CLEANUP #${PR-} kept $r: its ignored paths could not be listed (ls-files exited ${rc}), so no by-hand removal is printed"; return 1; }
     while IFS= read -r p; do
@@ -164,21 +161,18 @@ cleanup_worktree() {
     local wt=$1 head=$2 rc=0 out real
     cleanup_lanekeep "$wt" || return 0
     [ -n "$head" ] || { cleanup_keep headInMain "$wt (git named no HEAD for it)"; return 0; }
-    # shellcheck disable=SC2086
-    deploy_git_bounded ${GIT-} merge-base --is-ancestor "$head" origin/main 2>/dev/null || rc=$?
+    deploy_live_git deploy_git_bounded "${GIT-}" merge-base --is-ancestor "$head" origin/main 2>/dev/null || rc=$?
     [ -z "$DEPLOY_GIT_ERR" ] || { cleanup_keep headInMain "$wt (merge-base: $DEPLOY_GIT_ERR, so head ${head:0:7} is not known to be in origin/main)"; return 0; }
     if [ "$rc" != 0 ]; then
         rc=0
-        # shellcheck disable=SC2086
-        deploy_git_bounded ${GIT-} branch -r --contains "$head" 2>/dev/null || rc=$?
+        deploy_live_git deploy_git_bounded "${GIT-}" branch -r --contains "$head" 2>/dev/null || rc=$?
         [ -z "$DEPLOY_GIT_ERR" ] || { cleanup_keep headOnRemote "$wt (branch -r: $DEPLOY_GIT_ERR, so no remote branch is known to contain head ${head:0:7})"; return 0; }
         { [ "$rc" = 0 ] && [ -n "$DEPLOY_GIT_OUT" ]; } \
             || { cleanup_keep headOnRemote "$wt (head ${head:0:7} is not in origin/main and no remote branch contains it)"; return 0; }
     fi
     cleanup_filters "$wt" || return 0
     rc=0
-    # shellcheck disable=SC2086
-    deploy_git_bounded ${WT_GIT-} -C "$wt" --no-optional-locks -c core.fsmonitor=false status --porcelain 2>/dev/null || rc=$?
+    deploy_live_git deploy_git_bounded "${WT_GIT-}" -C "$wt" status --porcelain 2>/dev/null || rc=$?
     out=$DEPLOY_GIT_OUT$DEPLOY_GIT_STDERR
     [ "$rc" = 0 ] || { cleanup_keep status "$wt (status --porcelain exited ${rc}, so uncommitted work could not be ruled out)"; return 0; }
     [ -z "$out" ] || { cleanup_keep dirty "$wt (uncommitted or untracked work)"; return 0; }
@@ -194,8 +188,7 @@ cleanup_worktree() {
     # its status also writes the index and fires post-index-change as root, so none are taken.
     cleanup_filters "$real" || return 0
     rc=0
-    # shellcheck disable=SC2086
-    deploy_git_bounded ${GIT-} --no-optional-locks -c core.fsmonitor=false worktree remove "$wt" 2>/dev/null || rc=$?
+    deploy_live_git deploy_git_bounded "${GIT-}" worktree remove "$wt" 2>/dev/null || rc=$?
     [ "$rc" = 0 ] || { cleanup_keep remove "$wt (worktree remove exited ${rc}; it is never re-run with --force)"; return 0; }
     CLEANUP_REMOVED=$((CLEANUP_REMOVED + 1))
     detail "CLEANUP removed $wt"
@@ -205,8 +198,7 @@ cleanup_worktree() {
 cleanup_worktrees() {
     local head_ref=$1 rc=0 list line block=0 path='' head='' entry
     local -a sel=()
-    # shellcheck disable=SC2086
-    deploy_git_bounded ${GIT-} worktree list --porcelain || rc=$?
+    deploy_live_git deploy_git_bounded "${GIT-}" worktree list --porcelain || rc=$?
     list=$DEPLOY_GIT_OUT
     [ "$rc" = 0 ] || { CLEANUP_WT_PART="not listed (worktree list exited ${rc})"; return 0; }
     while IFS= read -r line; do
@@ -302,8 +294,7 @@ deploy_cleanup() {
     deploy_git_plain "${ROOT-}/.git" \
         || { say "CLEANUP #${PR-} did not run: $(deploy_git_plain_refusal "${ROOT-}")."; return 0; }
     rc=0
-    # shellcheck disable=SC2086
-    deploy_git_bounded ${GIT-} merge-base --is-ancestor "${merge_sha:-missing}" origin/main 2>/dev/null || rc=$?
+    deploy_live_git deploy_git_bounded "${GIT-}" merge-base --is-ancestor "${merge_sha:-missing}" origin/main 2>/dev/null || rc=$?
     [ -z "$DEPLOY_GIT_ERR" ] \
         || { say "CLEANUP #${PR-} worktrees not examined (mergeInMain: merge-base: $DEPLOY_GIT_ERR) scratch not reaped (mergeInMain)"; return 0; }
     [ "$rc" = 0 ] \

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-04 — Live-checkout git goes through one seam, and a live config or hooks dir that runs a program is refused (deploy-lib VERSION 2026-12-04)
+**Cards 1641, 1642, 1643.** Every git call the lib makes inside a live checkout goes through `deploy_live_git` and
+the one seam in `summary.sh` (no optional locks, fsmonitor off, replace refs off), so a replace ref can no longer make
+a deploy judge or fast-forward to content nobody merged. The new `deploy_refuse_live_git_config` refuses a live tree
+whose config sets `filter.*` or `core.fsmonitor`, whose hooks setting is not the fleet hooks directory, or whose
+`.git/hooks` holds anything but plain `*.sample` files. Other program-running keys (credential, askPass, uploadpack,
+protocol) are not covered. **Apps must wire `deploy_refuse_live_git_config` into their deploy.sh before `resolve`**;
+the lib does not call it itself (decision: live-git-goes-through-one-seam). The test suites set every launcher word
+at top level only.
+
 ## 2026-12-04 — W11: held items are repeated only in replies to Ghie (VERSION 2026-12-04)
 **Card 1678** (Ghie, 2026-12-04, relayed by the advisor). W11's check told a holding session to open every
 reply to Ghie with each unacknowledged item, and sessions repeated the list in every turn, including turns a

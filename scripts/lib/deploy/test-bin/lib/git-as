@@ -1,0 +1,6 @@
+#!/bin/sh
+# git as the named user, refusing a tree another user owns (exit 3), as the real one does.
+u=$1
+shift
+[ "$1" != -C ] || [ "$(stat -c %U "$2")" = "$u" ] || exit 3
+exec runuser -u "$u" -- env -u HOME git "$@"
