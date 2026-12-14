@@ -10,7 +10,8 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 GEN="${GF_GEN:-${SCRIPT_DIR}/gitleaks-fleet-config.sh}"
-GITLEAKS="${GF_GITLEAKS:-$(command -v gitleaks)}"
+GITLEAKS="${GF_GITLEAKS:-gitleaks}"
+GITLEAKS="$(command -v -- "${GITLEAKS}")"
 
 fails=0
 pass() { printf 'ok   %s\n' "$*"; }
@@ -56,10 +57,21 @@ grep -vF 'text = swap(text, YOCTO,' -- "${GEN}" >"${WORK}/dropped-strip.sh"
 cmp -s -- "${GEN}" "${WORK}/dropped-strip.sh" && refuse "the dropped-strip fixture drops nothing"
 git init -q -- "${WORK}/tree" || refuse "cannot make the work-tree fixture"
 git init -q -- "${WORK}/outer" || refuse "cannot make the outer-repo fixture"
-mkdir -- "${WORK}/out" "${WORK}/tree/sub" "${WORK}/tree/sub/deep" "${WORK}/plain" "${WORK}/plain/sub" "${WORK}/outer/inner" "${WORK}/dangling"
+NL=$'d\n'
+mkdir -- "${WORK}/out" "${WORK}/tree/sub" "${WORK}/tree/sub/deep" "${WORK}/plain" "${WORK}/plain/sub" "${WORK}/outer/inner" "${WORK}/dangling" \
+    "${WORK}/gitfile" "${WORK}/nl" "${WORK}/nl/d" "${WORK}/nlmiss"
+git init -q -- "${WORK}/nl/${NL}" || refuse "cannot make the newline-named repo fixture"
 printf 'gitdir: /nonexistent\n' >"${WORK}/outer/inner/.git"
+printf 'gitdir: /nonexistent\n' >"${WORK}/gitfile/.git"
 ln -s -- /nonexistent "${WORK}/dangling/.git"
 printf 'old\n' >"${WORK}/out/h.toml"
+printf 'old\n' >"${WORK}/out/k.toml"
+git init -q -- "${WORK}/tracked" || refuse "cannot make the tracked-file fixture"
+printf 'tracked\n' >"${WORK}/tracked/config.toml"
+if ! git -C "${WORK}/tracked" add -- config.toml || [ "$(git -C "${WORK}/tracked" ls-files -- config.toml)" != config.toml ]; then
+    refuse "cannot track the tracked-file fixture"
+fi
+cp -- "${WORK}/tracked/config.toml" "${WORK}/tracked-copy" || refuse "cannot save the tracked-file fixture"
 WP=$(cd -P -- "${WORK}" && pwd -P) || refuse "cannot resolve the temp dir"
 IN="${R} the output dir is inside a git work tree: [${WP}"
 refused 'a binary with no start marker' "${WORK}/out/a.toml" "${R}" bash -- "${GEN}" "${WORK}/out/a.toml" "${WORK}/no-start"
@@ -76,11 +88,26 @@ refused 'an output in a git tree while GIT_CEILING_DIRECTORIES and GIT_DIR point
     env GIT_CEILING_DIRECTORIES="${WORK}/tree" GIT_DIR=/nonexistent bash -- "${GEN}" "${WORK}/tree/sub/g.toml" "${GITLEAKS}"
 refused 'an output beside a .git file naming no repo, inside an outer repo' "${WORK}/outer/inner/a.toml" "${IN}/outer/inner]" \
     bash -- "${GEN}" "${WORK}/outer/inner/a.toml" "${GITLEAKS}"
+refused 'an output beside a .git file naming no repo, as in a worktree' "${WORK}/gitfile/a.toml" "${IN}/gitfile]" \
+    bash -- "${GEN}" "${WORK}/gitfile/a.toml" "${GITLEAKS}"
+refused 'an output in a repo whose dir name ends in a newline, beside a plain twin' "${WORK}/nl/${NL}/a.toml" "${IN}/nl/${NL}]" \
+    bash -- "${GEN}" "${WORK}/nl/${NL}/a.toml" "${GITLEAKS}"
 refused 'an output beside a dangling .git symlink' "${WORK}/dangling/c.toml" "${IN}/dangling]" \
     bash -- "${GEN}" "${WORK}/dangling/c.toml" "${GITLEAKS}"
 refused 'a wrong text and leaves no older output behind' "${WORK}/out/h.toml" "${R}" bash -- "${GEN}" "${WORK}/out/h.toml" "${WORK}/other-text"
 refused 'an output dir that does not exist' "${WORK}/missing/i.toml" "${R} the output dir is not a directory" \
     in_dir "${WORK}/out" bash -- "${GEN}" "${WORK}/missing/i.toml" "${GITLEAKS}"
+refused 'a missing output dir by its own newline-ending name' "${WORK}/nlmiss"$'\n'"/i.toml" \
+    "${R} the output dir is not a directory: [${WORK}/nlmiss"$'\n'"]" \
+    in_dir "${WORK}/out" bash -- "${GEN}" "${WORK}/nlmiss"$'\n'"/i.toml" "${GITLEAKS}"
+refused 'a missing binary and leaves no older output behind' "${WORK}/out/k.toml" "${R} no gitleaks binary" \
+    bash -- "${GEN}" "${WORK}/out/k.toml" "${WORK}/no-binary"
+err=$(bash -- "${GEN}" "${WORK}/tracked/config.toml" "${WORK}/no-binary" 2>&1); rc=$?
+if [ "${rc}" -eq 1 ] && [[ ${err} == *"${IN}/tracked]"* ]] && cmp -s -- "${WORK}/tracked-copy" "${WORK}/tracked/config.toml"; then
+    pass 'the generator refuses a tracked file as output with a missing binary, and leaves it byte-identical'
+else
+    fail "the generator did not refuse a tracked file as output with a missing binary, or changed it (exit ${rc}): ${err}"
+fi
 # usage_case <case> <args...>: exit 2, the usage line, and no j.toml written.
 usage_case() {
     local name=$1 err rc
