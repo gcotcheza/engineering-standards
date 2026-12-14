@@ -4,7 +4,7 @@
 #   DEPLOY_LIB_DIR=<copy> TMPDIR=<a dir the nobody user can traverse, e.g. mode 755> compose-test.sh
 # shellcheck disable=SC2016
 # shellcheck source-path=SCRIPTDIR source=compose-fixture.sh
-. "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/compose-fixture.sh"
+. "${DEPLOY_LIB_DIR:?}/compose-fixture.sh"
 
 cfx clean
 crun "${INIT}; deploy_compose up -d; deploy_compose exec -T app true"
