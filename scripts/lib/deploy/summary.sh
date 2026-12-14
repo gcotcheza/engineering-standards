@@ -87,6 +87,16 @@ deploy_git_or_refuse() {
     return "$rc"
 }
 
+# deploy_job_preamble <root> <clock> <deadline>: the lines an app's deploy job opens with; no deadline, no
+# freshness line. The job is its own bash, so it carries deploy_git_bounded verbatim. decision: deploy-job-preamble
+deploy_job_preamble() {
+    printf 'set -e\nset -o pipefail\ncd "%s"\n' "$1"
+    [ -z "$3" ] || printf '[ "$(%s)" -le %s ] || { echo "%s"; exit 1; }\n' "$2" "$3" \
+        "TOO LATE: the slot came after main's freshness window closed, and nothing moved"
+    declare -f deploy_git_bounded
+    printf 'DEPLOY_GIT_TIMEOUT=%q\n' "${DEPLOY_GIT_TIMEOUT:-300}"
+}
+
 # The live commit, read by git as the app user through git-as: root opens nothing under ROOT/.git.
 # Returns 1 when HEAD names no main sha, and git's 124 or 137 when git did not answer.
 deploy_head_file() {
