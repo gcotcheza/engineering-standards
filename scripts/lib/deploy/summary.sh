@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-01.3 sha256:690915d71d5c7c493e6b5812cc1c057f6afcd35055f740a23a5a52a511de5dab
+# fleet-deploy-lib 2026-12-14 sha256:03773753ab9b7e83dde0f54354838453fcf74620f4e10a3899f12275a9e40386
 # shellcheck shell=bash
 # Root runs a deploy only from files root alone can write, never from inside ROOT: no switch turns
 # this off, and fleet-deploy's export passes it. docs/DECISIONS.md (backlog 317)
@@ -85,6 +85,17 @@ deploy_git_or_refuse() {
     deploy_git_bounded "$@" || rc=$?
     [ -z "$DEPLOY_GIT_ERR" ] || refuse "$DEPLOY_GIT_ERR: $*"
     return "$rc"
+}
+
+# deploy_job_preamble <root> <clock> <deadline>: the lines an app's deploy job opens with; no deadline, no
+# freshness line. The job is its own bash, so it carries deploy_git_bounded verbatim. decision: deploy-job-preamble
+deploy_job_preamble() {
+    printf 'set -e\nset -o pipefail\ncd "%s"\n' "$1"
+    # shellcheck disable=SC2016 # the job, not this shell, runs $(clock)
+    [ -z "$3" ] || printf '[ "$(%s)" -le %s ] || { echo "%s"; exit 1; }\n' "$2" "$3" \
+        "TOO LATE: the slot came after main's freshness window closed, and nothing moved"
+    declare -f deploy_git_bounded
+    printf 'DEPLOY_GIT_TIMEOUT=%q\n' "${DEPLOY_GIT_TIMEOUT:-300}"
 }
 
 # The live commit, read by git as the app user through git-as: root opens nothing under ROOT/.git.
