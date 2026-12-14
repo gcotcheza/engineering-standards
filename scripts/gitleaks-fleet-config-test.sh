@@ -68,8 +68,9 @@ printf 'old\n' >"${WORK}/out/h.toml"
 printf 'old\n' >"${WORK}/out/k.toml"
 git init -q -- "${WORK}/tracked" || refuse "cannot make the tracked-file fixture"
 printf 'tracked\n' >"${WORK}/tracked/config.toml"
-git -C "${WORK}/tracked" add -- config.toml && [ "$(git -C "${WORK}/tracked" ls-files -- config.toml)" = config.toml ] ||
+if ! git -C "${WORK}/tracked" add -- config.toml || [ "$(git -C "${WORK}/tracked" ls-files -- config.toml)" != config.toml ]; then
     refuse "cannot track the tracked-file fixture"
+fi
 cp -- "${WORK}/tracked/config.toml" "${WORK}/tracked-copy" || refuse "cannot save the tracked-file fixture"
 WP=$(cd -P -- "${WORK}" && pwd -P) || refuse "cannot resolve the temp dir"
 IN="${R} the output dir is inside a git work tree: [${WP}"
