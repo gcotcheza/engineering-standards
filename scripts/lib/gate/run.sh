@@ -13,6 +13,8 @@ SRC=${GATE_RUN_T_SRC:-/var/lib/fleet/deploy-src}
 LEDGER=${GATE_RUN_LEDGER:-${GATE_RUN_T_LEDGER:-/var/lib/fleet/gate-ledger}}
 BUILD_BASE=${GATE_RUN_T_BUILD_BASE:-/var/tmp}
 ENV_DIR=${GATE_RUN_T_ENV_DIR:-/etc/fleet/gate-env}
+CACHE_VOLUMES=${GATE_RUN_T_CACHE_VOLUMES:-/etc/fleet/gate-cache-volumes}
+APP_TREES=${GATE_RUN_T_APP_TREES:-/var/www}
 RUN_PATH=${GATE_RUN_T_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
 APP_USER=${GATE_RUN_T_APP_USER:-$APP}
 ROOT_UID=${GATE_RUN_T_UID:-0}
@@ -118,7 +120,7 @@ for d in "${BUILD_DIRS[@]}"; do
 done
 
 printf 'gate-run: %s %s -> %s\n' "$APP" "${SHA:0:7}" "$RUN"
-printf '%s %s %s %s %s %s\n' "$APP" "$ID" "$BUILD" "$APP_UID:$APP_GID" "$ROOT_UID" "$RUN_PATH" >"$RUN/compose-context"
+printf '%s %s %s %s %s %s %s %s\n' "$APP" "$ID" "$BUILD" "$APP_UID:$APP_GID" "$ROOT_UID" "$CACHE_VOLUMES" "$APP_TREES" "$RUN_PATH" >"$RUN/compose-context"
 cd / || die "cannot cd to /"
 tgit="$GIT_BIN --git-dir=$REPO --work-tree=$TREE"
 env -i PATH="$RUN_PATH" HOME=/root LANG=C.UTF-8 TERM=dumb \

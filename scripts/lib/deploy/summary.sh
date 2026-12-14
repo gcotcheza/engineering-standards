@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-14 sha256:03773753ab9b7e83dde0f54354838453fcf74620f4e10a3899f12275a9e40386
+# fleet-deploy-lib 2026-12-14.1 sha256:03773753ab9b7e83dde0f54354838453fcf74620f4e10a3899f12275a9e40386
 # shellcheck shell=bash
 # Root runs a deploy only from files root alone can write, never from inside ROOT: no switch turns
 # this off, and fleet-deploy's export passes it. docs/DECISIONS.md (backlog 317)

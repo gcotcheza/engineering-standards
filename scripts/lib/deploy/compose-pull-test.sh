@@ -3,7 +3,7 @@
 #   DEPLOY_LIB_DIR=<copy> TMPDIR=<dir> compose-pull-test.sh
 # shellcheck disable=SC2016
 # shellcheck source-path=SCRIPTDIR source=compose-fixture.sh
-. "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/compose-fixture.sh"
+. "${DEPLOY_LIB_DIR:?}/compose-fixture.sh"
 
 # Card 1400: every build pulls its base, so a cached base with fixed holes never ships; a caller's own --pull
 # and a by-hand deploy are left as they are. decision: deploy-builds-pull-their-base

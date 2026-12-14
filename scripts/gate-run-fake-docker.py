@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # gate-run-test.sh's docker: logs argv and each -f/--env-file source (owner, sha256 read now) and answers compose config
-# from the YAML and --profile it was given; container writes run as --user. Its log and probe dir are its own directory.
+# from the YAML and --profile it was given, and volume ls from live-volumes; container writes run as --user. Its log
+# and probe dir are its own directory.
 import hashlib, json, os, re, sys
 import yaml
 
@@ -15,6 +16,11 @@ with open(os.path.join(here, "docker.log"), "a") as log:
             log.write("FILE %s %s %d %s\n" % (a, p, st.st_uid, hashlib.sha256(open(p, "rb").read()).hexdigest()))
 if "-p" in args and not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", args[args.index("-p") + 1]):
     sys.exit("invalid project name %r" % args[args.index("-p") + 1])
+if args[:2] == ["volume", "ls"]:
+    if os.path.exists(os.path.join(here, "volume-ls-fails")): sys.exit("volume ls failed")
+    live = os.path.join(here, "live-volumes")
+    sys.stdout.write(open(live).read() if os.path.exists(live) else "")
+    sys.exit(0)
 if args[:1] != ["compose"]:
     sys.exit(0)
 proj, files, profiles, rest, i = os.getcwd(), [], set(), [], 1
