@@ -1,0 +1,26 @@
+# T5 mutants for scripts/gitleaks-fleet-config.sh (card 1910), for scripts/guard-mutants.sh: each deletes one strip step, or deletes or weakens
+# one guard; the test generates from the mutant, so a dropped step meets the output pin or a generator case.
+#   GF_TEST=$PWD/scripts/gitleaks-fleet-config-test.sh scripts/guard-mutants.sh scripts/gitleaks-fleet-config.sh scripts/gitleaks-fleet-config-mutants.txt
+gf-strip-global-paths@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@text = swap(text, paths.group(1) if paths else "", "", 1, "the global [allowlist] paths array")@@
+gf-strip-octokit@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@text = swap(text, OCTOKIT, "", 2, "the @octokit/auth-token path allowlists")@@
+gf-strip-yocto@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@text = swap(text, YOCTO, "", 1, "the generic-api-key Yocto path+line allowlist")@@
+gf-strip-anchor@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@text = swap(text, UNANCHORED, ANCHORED, 1, "the unanchored true|false|null global regex")@@
+gf-text-pin@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if start < 0 or end < 0 or sha(raw[start:end]) != TEXT_PIN: refuse("no 8.30.1 default config text in %s (a marker is missing or its sha256 is not %s)" % (sys.argv[1], TEXT_PIN))@@
+gf-output-pin@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if sha(out) != OUT_PIN: refuse("the output sha256 is %s, not the pinned %s" % (sha(out), OUT_PIN))@@
+gf-work-tree@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@    if [ -e "${dir}/.git" ] || [ -L "${dir}/.git" ]; then refuse "the output dir is inside a git work tree: [${dir:-/}]"; fi@@
+gf-walk-parents@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@    [[ ${dir} == */* ]] || break@@    break
+gf-walk-symlink@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@    if [ -e "${dir}/.git" ] || [ -L "${dir}/.git" ]; then refuse "the output dir is inside a git work tree: [${dir:-/}]"; fi@@    if [ -e "${dir}/.git" ]; then refuse "the output dir is inside a git work tree: [${dir:-/}]"; fi
+gf-walk-git-file@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@    if [ -e "${dir}/.git" ] || [ -L "${dir}/.git" ]; then refuse "the output dir is inside a git work tree: [${dir:-/}]"; fi@@    if [ -d "${dir}/.git" ] || [ -L "${dir}/.git" ]; then refuse "the output dir is inside a git work tree: [${dir:-/}]"; fi
+gf-absolute-out-dir@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@REAL=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [${OUT_DIR}]"@@REAL=${OUT_DIR}$'\nx'
+gf-out-dir-refusal@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@REAL=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [${OUT_DIR}]"@@REAL=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x)
+gf-cdpath@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@REAL=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [${OUT_DIR}]"@@REAL=$(cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [${OUT_DIR}]"
+gf-pwd-newline@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@REAL=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [${OUT_DIR}]"@@REAL=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P) || refuse "the output dir is not a directory: [${OUT_DIR}]"
+gf-out-dir-message@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@REAL=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [${OUT_DIR}]"@@REAL=$(CDPATH='' cd -P -- "${OUT_DIR}" && pwd -P && printf x) || refuse "the output dir is not a directory: [$(dirname -- "${OUT}")]"
+gf-binary-before-walk@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@dir=${REAL%$'\nx'}@@[ -f "${BIN}" ] || refuse "no gitleaks binary at [${BIN}]"; dir=${REAL%$'\nx'}
+gf-dirname-newline@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@OUT_DIR=$(dirname -- "${OUT}" && printf x)@@OUT_DIR=$(dirname -- "${OUT}")
+gf-old-output@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@rm -f -- "${OUT}" || refuse "cannot remove an old output at [${OUT}]"@@
+gf-usage@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi@@
+gf-usage-none@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi@@if [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi
+gf-usage-many@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi@@if [ "$#" -lt 1 ] || [ -z "$1" ]; then usage; fi
+gf-usage-empty@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then usage; fi@@if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then usage; fi
+gf-mode-644@@GF_GEN="$MUTANT_TARGET" bash -- "$GF_TEST"@@chmod 644 -- "${TMP}" || refuse "cannot set mode 644 on [${TMP}]"@@

@@ -1,0 +1,4 @@
+# T5 mutants for scripts/gitleaks-fleet-config-test.sh (card 1910), for scripts/guard-mutants.sh.
+#   GF_REPO=$PWD scripts/guard-mutants.sh scripts/gitleaks-fleet-config-test.sh scripts/gitleaks-fleet-config-mutants-test.txt
+gf-test-config@@GF_GEN="$GF_REPO/scripts/gitleaks-fleet-config.sh" bash -- "$MUTANT_TARGET"@@    [ "$2" = DEFAULT ] || args+=(--config "$2")@@
+gf-test-resolve-binary@@GF_GEN="$GF_REPO/scripts/gitleaks-fleet-config.sh" bash -- "$MUTANT_TARGET"@@GITLEAKS="$(command -v -- "${GITLEAKS}")"@@

@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-11 — the gate's compose files are judged as the gate's own project; internal networks pass; a gate may mount a listed cache volume (deploy-lib VERSION 2026-12-11.1; the standard is unchanged and VERSION is not bumped)
+## 2026-12-14 — the gate's compose files are judged as the gate's own project; internal networks pass; a gate may mount a listed cache volume (deploy-lib VERSION 2026-12-14.1; the standard is unchanged and VERSION is not bumped)
 **Card 739** (ruled by the advisor and pv). The shared compose policy refused every app's gate compose file.
 A network may now set `internal` (deploy and gate); a value other than true or false is refused by its own
 rule. `scripts/lib/gate/compose.sh` renders the config it judges with `-p <gate project>` and passes that
@@ -8,7 +8,7 @@ project to the policy as the app, so the top-level name and every volume and net
 gate's project; an app's own `name:` key is overridden by `-p`, and a file judged without `-p` is refused.
 Gate case N1 now expects the policy's sentence; N2 is the pass case. The gate's own python check of volume
 and network names is deleted, since the policy at the gate project refuses the same names. External volumes
-stay refused in deploys; gates follow the next paragraph. Every lib header is re-stamped for 2026-12-11. Mutants:
+stay refused in deploys; gates follow the next paragraph. Every lib header is re-stamped for 2026-12-14.1. Mutants:
 `cm-internal-bool`, `c-policy-project`, `c-render-project`; `c-volume-name` moves onto the policy's
 volume-name rule (`scripts/deploy-lib-compose-mutants.txt`), and `c-bind-check` follows the shorter argv.
 Decision: `gate-compose-policy-scope`.
@@ -21,10 +21,18 @@ compose file in `/var/www/<app>/` declares it as a non-external volume, read uni
 not a readable regular YAML file refuses. Deploys refuse every external volume as before. Infra packet
 `install-739-gate-cache-allowlist` installs the list before this ships. `scripts/lib/gate/run.sh` hands the
 list and the app-trees dir to the gate's compose.sh in `compose-context` (test knobs `GATE_RUN_T_CACHE_VOLUMES`,
-`GATE_RUN_T_APP_TREES`); the fake docker answers `volume ls`. VERSION rises to 2026-12-11.1 and every lib header
+`GATE_RUN_T_APP_TREES`); the fake docker answers `volume ls`. VERSION rises to 2026-12-14.1 and every lib header
 is re-stamped. Cases: compose-test `gate cache *`, `policy volume_external_gate_env`; gate-run V1 to V5.
 Mutants: `cg-*` (`scripts/deploy-lib-compose-mutants.txt`), `c-gate-mode`, `c-gate-docker`. Decision:
 `gate-cache-volume-allowlist`.
+
+## 2026-12-14 — the deploy lib gives an app's job its opening lines (deploy-lib VERSION 2026-12-14; the standard is unchanged and VERSION is not bumped)
+**Card 1924.** `summary.sh` gains `deploy_job_preamble <root> <clock> <deadline>`: set -e, pipefail, the cd,
+the TOO LATE freshness line when a deadline is set, `deploy_git_bounded` verbatim and `DEPLOY_GIT_TIMEOUT`.
+Ghie Writes' deploy-test had to `eval` a sed extract of its `deploy_job` to check those lines, which
+production's root guard refuses; an app's job now calls the function and its test calls it directly. The
+byte-for-byte cases are section 10 of `scripts/lib/deploy/test.sh`. Nothing new is exported. Every header is
+re-stamped for the new lib VERSION. Decision: `deploy-job-preamble`.
 
 ## 2026-12-04 — W11: held items are repeated only in replies to Ghie (VERSION 2026-12-04)
 **Card 1678** (Ghie, 2026-12-04, relayed by the advisor). W11's check told a holding session to open every
