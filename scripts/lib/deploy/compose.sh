@@ -361,8 +361,8 @@ deploy_compose_init() {
 
 deploy_compose() { [ -n "${DEPLOY_COMPOSE:-}" ] || refuse "deploy_compose_init has not run."; $DEPLOY_COMPOSE "$@"; }
 
-# A value from the app's .env, a plain file read as the app user (root never follows the app user's link);
-# a failed sudo returns 1 on stderr, never an empty value.
+# A value from the app's .env as compose reads it, decision: deploy-env-value-matches-compose; a plain file
+# read as the app user (root never follows the app user's link); a failed sudo returns 1 on stderr, never an empty value.
 deploy_app_env_value() {
     local user dotenv
     user=$(deploy_compose_user "$ROOT")
@@ -371,7 +371,7 @@ deploy_app_env_value() {
     dotenv=$(sudo -n -u "$user" -- bash -c '[[ -f $1 && ! -L $1 ]] && exec cat -- "$1"' _ "$ROOT/.env" 2>/dev/null) || { printf 'REFUSED: %s/.env could not be read as %s (sudo), so no value is guessed\n' "$ROOT" "$user" >&2; return 1; }
     # Every stage reads to the end, so none SIGPIPEs under pipefail; a here-string could go empty in a full
     # temp dir and pass for a missing key (card 934).
-    printf '%s\n' "$dotenv" | grep "^$1=" | sed -n 1p | cut -d= -f2-
+    printf '%s\n' "$dotenv" | grep "^$1=" | sed -n -e 's/\r$//' -e '$p' | cut -d= -f2-
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then deploy_compose_exec "$@"; exit; fi

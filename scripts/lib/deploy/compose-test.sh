@@ -474,6 +474,21 @@ C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin"
 crun 'set -o pipefail; for k in APP_URL NO_SUCH_KEY; do v=$(DEPLOY_APP_USER=nobody deploy_app_env_value "$k"); printf "%s RC=%s VAL=[%s]\n" "$k" "$?" "$v"; done'
 contains 'env value: a key on line 1 of a big .env is read under pipefail' "${OUT}" 'APP_URL RC=0 VAL=[https://demo.invalid]'
 contains 'env value: a missing key in a big .env is 1 with no value under pipefail' "${OUT}" 'NO_SUCH_KEY RC=1 VAL=[]'
+# compose takes a key's last copy and drops a line-ending CR; a deploy reads what the container sees (card 992).
+env_value_case() { # name, the .env's content
+    cfx "env-value-$1"; printf '#!/bin/sh\nshift 4\nexec "$@"\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
+    printf '%s' "$2" >"${CROOT}/.env"
+    C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin"
+    crun 'set -o pipefail; v=$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL); printf "RC=%s VAL=[%s]\n" "$?" "$v"'
+}
+env_value_case twice $'APP_URL=https://first.invalid\nOTHER=x\nAPP_URL=https://second.invalid\n'
+contains 'env value: a key given twice reads the last copy, as compose does' "${OUT}" 'RC=0 VAL=[https://second.invalid]'
+absent 'env value: and never the first copy' "${OUT}" 'first.invalid'
+env_value_case crlf $'OTHER=x\r\nAPP_URL=https://crlf.invalid\r\n'
+contains 'env value: a CRLF .env reads the value without its line-ending CR' "${OUT}" 'RC=0 VAL=[https://crlf.invalid]'
+absent 'env value: and no CR byte is left' "${OUT}" $'\r'
+env_value_case mid-cr $'APP_URL=https://a\rb.invalid\r\n'
+contains 'env value: a CR inside a value is kept, only the line-ending one goes' "${OUT}" $'RC=0 VAL=[https://a\rb.invalid]'
 cfx env-value-sudo-fails; printf '#!/bin/sh\nexit 1\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
 C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin"
 crun 'v=$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL) || printf "RC=%s\n" "$?"; printf "VAL=[%s]\n" "${v:-}"'
