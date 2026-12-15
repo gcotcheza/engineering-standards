@@ -361,7 +361,7 @@ deploy_compose_init() {
 
 deploy_compose() { [ -n "${DEPLOY_COMPOSE:-}" ] || refuse "deploy_compose_init has not run."; $DEPLOY_COMPOSE "$@"; }
 
-# A value from the app's .env as compose reads it, decision: deploy-env-value-matches-compose; a plain file
+# A plain KEY=value line from the app's .env, last copy wins, line-end CR dropped (decision: deploy-env-value-matches-compose),
 # read as the app user (root never follows the app user's link); a failed sudo returns 1 on stderr, never an empty value.
 deploy_app_env_value() {
     local user dotenv
