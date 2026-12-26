@@ -12,7 +12,8 @@ line still carries `$1`; the callers pass literal keys only.
 The cred-guard cards #159 and 1763 refuse a sed whose script holds an expansion and a python fed code-capable
 stdin. `scripts/decisions-check.sh` now reads a continued pointer line with `mapfile` (cleared before each read,
 so a file it cannot open ends the list as before), with cases 28 and 29; `scripts/fleet-budget.sh` passes the
-meter file to python as an argument. Output is unchanged; both guards allow the new scripts.
+meter file to python as an argument. Output is unchanged. Both guards allowed the new scripts as they stood in
+#113; the `scripts/fleet-budget.sh` joined with the card 1781 change was not measured against them.
 
 ## 2026-12-26 — gate-run-test's check A14 runs its extracted cleanup line from a file, not through eval (the standard is unchanged and VERSION is not bumped)
 **Card 1733.** A14 in `scripts/gate-run-test.sh` ran the `rm -rf` line it extracts from
