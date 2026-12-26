@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-26 — the deploy lib refuses a clone that can hide commits from a secrets scan (deploy-lib VERSION 2026-12-26; the standard is unchanged and VERSION is not bumped)
+## 2026-12-26 — the deploy lib refuses a clone known to hide commits from a secrets scan (deploy-lib VERSION 2026-12-26; the standard is unchanged and VERSION is not bumped)
 **Card 1993.** `base.sh` gains `history_whole <git command>...`: 0 in silence, or 2 and one line when the clone is
 shallow, has replacement refs or a grafts file, has `GIT_GRAFT_FILE`, `GIT_REPLACE_REF_BASE` or `GIT_SHALLOW_FILE` set,
 lacks `refs/remotes/origin/main`, or holds anything that shadows the short name `origin/main`. `base_vet` reads
