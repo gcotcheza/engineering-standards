@@ -814,11 +814,12 @@ TREE_ONE=1111111111111111111111111111111111111111
 TREE_TWO=2222222222222222222222222222222222222222
 tree_fixture() { fixture "$1"; HEAD_TREE="$(git_at rev-parse "${HEAD_SHA}^{tree}")"; }
 tree_gated() { run_lib 'resolve; gated; printf "GATED_IS %s\n" "$GATED" >&3'; }
-# tree_shim <mode>: git, but status prints nothing and then a change (late) or fails (fail), or ^{tree} fails (treefail).
+# tree_shim <mode>: git, but status prints nothing and then a change (late) or fails (fail), or ^{tree} fails (treefail);
+# in treeempty ^{tree}, and in headempty rev-parse HEAD, exits 0 and prints nothing.
 tree_shim() {
     mkdir -p "${CASE}/shim"
-    printf '#!/bin/sh\ncase " $* " in *"^{tree}"*) [ "%s" = treefail ] && exit 128 ;; *" status "*)\n  n=$(cat "%s" 2>/dev/null || echo 0); echo $((n + 1)) >"%s"\n  [ "%s" = fail ] && exit 128\n  [ "%s" = late ] && [ "$n" -ge 1 ] && echo " M app/base.txt"; exit 0 ;;\nesac\nexec /usr/bin/git "$@"\n' \
-        "$1" "${CASE}/status-calls" "${CASE}/status-calls" "$1" "$1" >"${CASE}/shim/git"
+    printf '#!/bin/sh\ncase "%s $* " in "treeempty "*"^{tree}"*|"headempty "*" rev-parse HEAD "*) exit 0 ;; esac\ncase " $* " in *"^{tree}"*) [ "%s" = treefail ] && exit 128 ;; *" status "*)\n  n=$(cat "%s" 2>/dev/null || echo 0); echo $((n + 1)) >"%s"\n  [ "%s" = fail ] && exit 128\n  [ "%s" = late ] && [ "$n" -ge 1 ] && echo " M app/base.txt"; exit 0 ;;\nesac\nexec /usr/bin/git "$@"\n' \
+        "$1" "$1" "${CASE}/status-calls" "${CASE}/status-calls" "$1" "$1" >"${CASE}/shim/git"
     chmod 0755 "${CASE}/shim/git"
 }
 
@@ -1683,6 +1684,14 @@ matches 'a tree git cannot read is written as -' "$(tail -1 "${WRITTEN}" 2>/dev/
     "^${LIVE_SHA} ci [0-9-]+T[0-9:]+Z 0 - -$"
 contains 'and a set -e caller still reaches its teardown' "${OUT}" 'TEARDOWN RAN'
 
+# Card 1796: a git that exits 0 and prints nothing. The run is real, so an unnamed tree costs only the tree.
+fixture ledger-writer-tree-empty
+WRITTEN="${CASE}/written"
+tree_shim treeempty
+run_lib "GATE_LEDGER_GIT='${CASE}/shim/git -C ${ROOT}'; gate_ledger_arm; GATE_SUITE_PASSED=1 GATE_LEDGER=${WRITTEN} gate_ledger_record ci 0 - >&3 2>&3"
+matches 'a tree git answers with nothing is written as -, never left out' "$(tail -1 "${WRITTEN}" 2>/dev/null)" \
+    "^${LIVE_SHA} ci [0-9-]+T[0-9:]+Z 0 - -$"
+
 # --- 4b. the armed sha: a row names the commit the run began on, or there is no row ---
 # A commit landing between gate_ledger_arm and the EXIT trap. The row would otherwise
 # clear a tree no step ever read.
@@ -1721,6 +1730,18 @@ contains 'arming that cannot name HEAD says so at once' "${OUT}" \
 contains 'and the row is refused rather than guessed' "${OUT}" \
     "gate-ledger: HEAD is ${LIVE_SHA} but the run began at an unreadable HEAD, so the ci run (rc=0) is NOT recorded"
 equals 'and nothing is written' "$(rows "${WRITTEN}")" '0'
+
+# Card 1796: armed on nothing and ending on nothing compare equal, so the comparison alone wrote a row with no commit.
+fixture ledger-head-empty
+WRITTEN="${CASE}/written"
+tree_shim headempty
+run_lib "set -e; GATE_LEDGER_GIT='${CASE}/shim/git -C ${ROOT}'; gate_ledger_arm 2>&3; GATE_SUITE_PASSED=1 GATE_LEDGER=${WRITTEN} gate_ledger_record e2e 0 - >&3 2>&3; printf 'TEARDOWN RAN\n' >&3"
+contains 'arming on a HEAD git answers with nothing says so at once' "${OUT}" \
+    'gate-ledger: arming could not name HEAD, so this run will record nothing'
+contains 'a HEAD git answers with nothing is refused, naming the kind and rc' "${OUT}" \
+    'gate-ledger: git could not name HEAD, so the e2e run (rc=0) is NOT recorded'
+equals 'and no row without a commit is written' "$(rows "${WRITTEN}")" '0'
+contains 'and a set -e caller still reaches its teardown' "${OUT}" 'TEARDOWN RAN'
 
 # --- 4c. heavy-work gave up: a run that never started is not a verdict ---------------
 # 2026-10-02: a suite that waited out its hour for a slot reached the ledger as rc 1, so

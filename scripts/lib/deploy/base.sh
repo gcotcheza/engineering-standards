@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-26 sha256:3c424f4b526b0231cd2b4edbb5dd124413b4261c6ec54aa7bffa44a8a560ccbe
+# fleet-deploy-lib 2026-12-26.1 sha256:3c424f4b526b0231cd2b4edbb5dd124413b4261c6ec54aa7bffa44a8a560ccbe
 # shellcheck shell=bash
 # A gate's --base <sha> stands only when its range holds all of origin/main..HEAD, or on a merged head all
 # the main-line commit taking HEAD in brought. decision: one-base-vet-for-every-gate

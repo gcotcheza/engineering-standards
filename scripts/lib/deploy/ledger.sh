@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-26 sha256:8d4a69bba0c413d6a4471963702cde5fbbc8d00179011a995cbff26bb28ef2d4
+# fleet-deploy-lib 2026-12-26.1 sha256:8d4a69bba0c413d6a4471963702cde5fbbc8d00179011a995cbff26bb28ef2d4
 # shellcheck shell=bash
 # One line per gate run: <sha> <ci|e2e> <utc> <rc> <log> <tree|->. ci.sh and e2e.sh write it,
 # gated reads it, and the commit GATE_SHA names is refused unless it holds the rows its test
@@ -25,11 +25,12 @@ gate_ledger_arm() {
     return 0
 }
 
-# Exit 1: HEAD unreadable. Exit 2: the tree is dirty, and a dirty tree gets no row at all.
+# Exit 1: HEAD unreadable, or git exited 0 and named none. Exit 2: the tree is dirty, and a dirty tree gets no row at all.
 gate_ledger_sha() {
     local git=${GATE_LEDGER_GIT:-git} sha
     # shellcheck disable=SC2086
     sha=$($git rev-parse HEAD 2>/dev/null) || return 1
+    [ -n "$sha" ] || return 1
     # shellcheck disable=SC2086
     if [ -n "$($git --no-optional-locks -c core.fsmonitor=false status --porcelain 2>/dev/null)" ]; then
         printf 'gate-ledger: dirty tree: no ledger row — commit, then gate the tip\n' >&2
@@ -40,12 +41,13 @@ gate_ledger_sha() {
 
 # The tree of $1 only after a status that ran and found nothing to commit; otherwise -, which no lookup matches.
 gate_ledger_tree() {
-    local git=${GATE_LEDGER_GIT:-git} status=''
+    local git=${GATE_LEDGER_GIT:-git} status='' tree=''
     # shellcheck disable=SC2086
     status=$($git --no-optional-locks -c core.fsmonitor=false status --porcelain 2>/dev/null) || { printf -- '-'; return 0; }
     [ -z "$status" ] || { printf -- '-'; return 0; }
     # shellcheck disable=SC2086
-    $git rev-parse --verify -q "$1^{tree}" 2>/dev/null || printf -- '-'
+    tree=$($git rev-parse --verify -q "$1^{tree}" 2>/dev/null) || tree=''
+    printf '%s' "${tree:--}"
 }
 
 gate_ledger_record() {

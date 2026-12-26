@@ -1,0 +1,5 @@
+# T5 guard-deletion mutants for ledger.sh's empty git answers (card 1796), for scripts/guard-mutants.sh.
+#   LIB_TEST=$PWD/scripts/lib/deploy/test.sh GUARD_MUTANTS_TIMEOUT=900 TMPDIR=<dir under /srv/worker-scratch> scripts/guard-mutants.sh scripts/lib/deploy/ledger.sh scripts/deploy-lib-ledger-empty-mutants.txt
+# Run as root; red is test.sh's own FAIL line for the guard, not the header-hash FAIL any mutant earns.
+le-head@@for f in "${LIB_TEST%/*}"/*.sh "${LIB_TEST%/*}/VERSION"; do [ "${f##*/}" = ledger.sh ] || cp -p -- "$f" "${MUTANT_TARGET%/*}/" || exit 1; done && DEPLOY_LIB_DIR="${MUTANT_TARGET%/*}" bash "${LIB_TEST%/*}/test.sh" 2>&1 | { ! grep -q '^FAIL and no row without a commit is written'; }@@    [ -n "$sha" ] || return 1@@
+le-tree@@for f in "${LIB_TEST%/*}"/*.sh "${LIB_TEST%/*}/VERSION"; do [ "${f##*/}" = ledger.sh ] || cp -p -- "$f" "${MUTANT_TARGET%/*}/" || exit 1; done && DEPLOY_LIB_DIR="${MUTANT_TARGET%/*}" bash "${LIB_TEST%/*}/test.sh" 2>&1 | { ! grep -q '^FAIL a tree git answers with nothing is written as -'; }@@    printf '%s' "${tree:--}"@@    printf '%s' "$tree"

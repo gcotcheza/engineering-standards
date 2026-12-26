@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-26 — the gate ledger never records a row without a commit (deploy-lib VERSION 2026-12-26.1; the standard is unchanged and VERSION is not bumped)
+**Card 1796.** A git that exits 0 and prints nothing left both the armed commit and the final one empty; they
+compared equal, so `gate_ledger_record` wrote a row with no commit (`[ e2e 0]`, seen 2026-12-10). `gate_ledger_sha`
+now fails on an empty answer, and the run is refused by the existing "git could not name HEAD" line, with its kind
+and rc. An empty tree is written as `-`, the ledger's word for an unknown tree that no lookup matches: the run did
+happen on a named commit, so its row stays and only the identical-tree match is lost. `scripts/lib/deploy/test.sh`
+holds both cases and `scripts/deploy-lib-ledger-empty-mutants.txt` a row per guard. Every header is re-stamped for
+the new lib VERSION.
+
 ## 2026-12-26 — the deploy lib refuses a clone that can hide commits from a secrets scan (deploy-lib VERSION 2026-12-26; the standard is unchanged and VERSION is not bumped)
 **Card 1993.** `base.sh` gains `history_whole <git command>...`: 0 in silence, or 2 and one line when the clone is
 shallow, has replacement refs or a grafts file, has `GIT_GRAFT_FILE`, `GIT_REPLACE_REF_BASE` or `GIT_SHALLOW_FILE` set,
