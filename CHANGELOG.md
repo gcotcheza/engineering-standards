@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-26 — gate-run-test's check A14 runs its extracted cleanup line from a file, not through eval (the standard is unchanged and VERSION is not bumped)
+**Card 1733.** A14 in `scripts/gate-run-test.sh` ran the `rm -rf` line it extracts from
+`scripts/lib/gate/run.sh` as `eval` of a variable inside `bash -c` text, a shape the root-exec guard refuses
+after card 1730. It now writes the line to a file in the test's scratch dir and runs that file as nobody; the
+assertion is unchanged.
+
 ## 2026-12-14 — the deploy lib gives an app's job its opening lines (deploy-lib VERSION 2026-12-14; the standard is unchanged and VERSION is not bumped)
 **Card 1924.** `summary.sh` gains `deploy_job_preamble <root> <clock> <deadline>`: set -e, pipefail, the cd,
 the TOO LATE freshness line when a deadline is set, `deploy_git_bounded` verbatim and `DEPLOY_GIT_TIMEOUT`.
