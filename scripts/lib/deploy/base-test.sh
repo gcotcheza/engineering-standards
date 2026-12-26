@@ -32,11 +32,12 @@ g update-ref refs/remotes/origin/main "$M3" || exit 1
 [ -n "$M0$M1$F1$F2$F3$MM$M3$X1$G1" ] || exit 1
 
 # A git that exits 128 on merge-base --is-ancestor when its two arguments are FAIL_A and FAIL_B, and on
-# rev-list after its first line when FAIL_LIST is set.
+# rev-list after its first line when FAIL_LIST is set, and after its whole answer when its words hold FAIL_CALL.
 FAKE="${WORK}/fake-git"
 printf '%s\n' '#!/bin/bash' 'd=$2; shift 2' \
     'if [ "$1" = rev-list ] && [ -n "${FAIL_LIST}" ]; then git -C "$d" "$@" | head -1; exit 128; fi' \
     'if [ "$1 $2" = "merge-base --is-ancestor" ] && [ "$3" = "${FAIL_A}" ] && [ "$4" = "${FAIL_B}" ]; then exit 128; fi' \
+    'if [ -n "${FAIL_CALL}" ]; then case "$*" in *"${FAIL_CALL}"*) git -C "$d" "$@"; exit 128 ;; esac; fi' \
     'exec git -C "$d" "$@"' >"$FAKE"
 
 # vet <head> <base> <ancestor hint> [fail a] [fail b]: OUT is stdout, ERR stderr, RC the exit.
@@ -116,10 +117,10 @@ equals 'floor loop: the sentence names the commit and the exit' "$ERR" "git coul
 vet "$G1" "$M3" '' "$M3" HEAD
 equals 'base in HEAD: merge-base exiting 128 refuses with 2' "$RC:$OUT" '2:'
 equals 'base in HEAD: the sentence names the exit' "$ERR" "git could not say whether $M3 is in HEAD (merge-base exited 128), so the base $M3 cannot be vetted."
-vet "$G1" "$M3" '' "$M3" origin/main
+vet "$G1" "$M3" '' "$M3" refs/remotes/origin/main
 equals 'base in origin/main: merge-base exiting 128 refuses with 2' "$RC:$OUT" '2:'
 contains 'base in origin/main: the sentence names the exit' "$ERR" "is in origin/main (merge-base exited 128)"
-vet "$G1" "$M3" '' HEAD origin/main
+vet "$G1" "$M3" '' HEAD refs/remotes/origin/main
 equals 'head in origin/main: merge-base exiting 128 refuses with 2' "$RC:$OUT" '2:'
 contains 'head in origin/main: the sentence names the exit' "$ERR" 'git could not say whether HEAD is in origin/main (merge-base exited 128)'
 vet "$F2" "$M0" '' "$M0" "$M1"
@@ -151,6 +152,103 @@ contains 'armed: the sentence names the exit' "$ERR" "git could not say whether 
 armed "$M3" '' "$G1"
 equals 'armed usage: no vetted sha is refused with 2' "$RC" 2
 equals 'armed usage: and names the call' "$ERR" 'base_vet_armed: usage: base_vet_armed <base> <vetted sha> <armed sha> <fetch hint> <ancestor hint or empty> <git command>...'
+
+# A tag named origin/main wins the short name; base_vet must read the remote ref all the same (card 1993).
+g tag origin/main "$G1" || exit 1
+vet "$G1" "$G1" ''
+equals 'shadowed origin/main: a base ahead of the remote ref is still refused' "$RC:$OUT:$ERR" "2::the base $G1 is ahead of origin/main, so $G1..HEAD leaves out commits this branch added."
+g tag -f origin/main "$M0" >/dev/null || exit 1
+vet "$F2" "$F1" ''
+equals 'shadowed origin/main: a merged head is still judged at the merge the remote ref took it in by' "$RC:$OUT:$ERR" "2::the base $F1 is inside what HEAD merged into origin/main (at ${MM:0:12}), so $F1..HEAD leaves some of it out: give $M1."
+g tag -f origin/main "$M3" >/dev/null && g update-ref -d refs/remotes/origin/main || exit 1
+vet "$G1" "$M3" ''
+equals 'shadowed origin/main: a tag does not stand in for a missing remote ref' "$RC:$OUT:$ERR" '2::origin/main is not in this clone, so nothing here can say the base is behind it.'$'\n'"$FETCH"
+g update-ref refs/remotes/origin/main "$M3" && g tag -d origin/main >/dev/null || exit 1
+
+# whole <repo> [VAR=value]…: history_whole over <repo> through the fake git; OUT holds stdout and stderr, RC the exit.
+whole() {
+    local repo=$1
+    shift
+    OUT=$(env "$@" bash -c '. "$1"; history_whole bash "$2" -C "$3"' _ "${LIB_DIR}/base.sh" "$FAKE" "$repo" 2>&1)
+    RC=$?
+}
+C="${WORK}/clone"
+git clone -q "file://$R" "$C" && git -C "$C" worktree add -q --detach "${WORK}/linked" origin/main || exit 1
+SHARED="$C/.git"
+
+whole "$C"
+equals 'history: a full clone is whole, and says nothing' "$RC:$OUT" '0:'
+whole "${WORK}/linked"
+equals 'history: a linked worktree of it is whole' "$RC:$OUT" '0:'
+g -c advice.detachedHead=false checkout -q "$F2" || exit 1
+whole "$R"
+equals 'history: a merged head is whole' "$RC:$OUT" '0:'
+OUT=$(cd "$C" && bash -ec '. "$1"; history_whole git; echo after' _ "${LIB_DIR}/base.sh" 2>&1)
+equals 'history: a gate under set -e goes on after a whole history' "$OUT" 'after'
+OUT=$(bash -c '. "$1"; history_whole' _ "${LIB_DIR}/base.sh" 2>&1)
+RC=$?
+equals 'history usage: no git command is refused with 2' "$RC:$OUT" '2:history_whole: usage: history_whole <git command>...'
+
+for var in GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE; do
+    whole "$C" "$var="
+    equals "history: $var in the environment is refused, even empty" "$RC:$OUT" "2:$var is set, so git can be told to leave commits out."
+done
+
+SHALLOW='2:this clone is shallow, or git could not say it is not, so commits can be missing from it.'
+git clone -q --depth 1 --branch main "file://$R" "${WORK}/shallow" || exit 1
+whole "${WORK}/shallow"
+equals 'history: a shallow clone is refused' "$RC:$OUT" "$SHALLOW"
+whole "$C" FAIL_CALL=--is-shallow-repository
+equals 'history: a failed shallow question is refused, whatever it printed' "$RC:$OUT" "$SHALLOW"
+OUT=$(cd "${WORK}/shallow" && bash -ec '. "$1"; history_whole git; echo after' _ "${LIB_DIR}/base.sh" 2>&1)
+RC=$?
+equals 'history: under set -e a refusal exits 2 with its sentence' "$RC:$OUT" "$SHALLOW"
+
+git -C "$C" update-ref "refs/replace/$M3" "$M0" || exit 1
+whole "${WORK}/linked"
+equals 'history: a replacement ref is refused by name, from a linked worktree too' "$RC:$OUT" "2:replacement refs can hide commits here: refs/replace/$M3"
+git -C "$C" update-ref -d "refs/replace/$M3" || exit 1
+whole "$C" FAIL_CALL=refs/replace/
+equals 'history: replacement refs git cannot list are refused' "$RC:$OUT" '2:replacement refs can hide commits here: (git could not list them)'
+
+mkdir -p "$SHARED/info" && printf '%s\n' "$M3" >"$SHARED/info/grafts" || exit 1
+whole "${WORK}/linked"
+equals 'history: a grafts file in the common git dir is refused from a linked worktree' "$RC:$OUT" '2:info/grafts exists in the common git dir, so commits can be hidden here.'
+rm -rf -- "${SHARED:?}/info" && : >"$SHARED/info" || exit 1
+whole "$C"
+equals 'history: an info that cannot be searched is refused' "$RC:$OUT" '2:info in the common git dir cannot be searched, so nothing says it holds no grafts file.'
+rm -f -- "${SHARED:?}/info" || exit 1
+whole "$C"
+equals 'history: no info dir at all is whole' "$RC:$OUT" '0:'
+NO_COMMON='2:the common git dir cannot be searched from here, so nothing says it holds no grafts file.'
+whole "$C" FAIL_CALL=--git-common-dir
+equals 'history: a common git dir git fails to name is refused' "$RC:$OUT" "$NO_COMMON"
+OUT=$(R_DIR=$C bash -c '. "$1"; gitfn() { case "$*" in *--git-common-dir*) echo /nonexistent/git-dir ;; *) git -C "$R_DIR" "$@" ;; esac; }; history_whole gitfn' _ "${LIB_DIR}/base.sh" 2>&1)
+RC=$?
+equals 'history: a common git dir this shell cannot see is refused' "$RC:$OUT" "$NO_COMMON"
+
+for ref in refs/heads/origin/main refs/tags/origin/main refs/origin/main; do
+    git -C "$C" update-ref "$ref" "$M0" || exit 1
+    whole "$C"
+    equals "history: $ref shadowing the remote ref is refused by name" "$RC:$OUT" "2:these refs hide refs/remotes/origin/main behind its short name: $ref"
+    git -C "$C" update-ref -d "$ref" || exit 1
+done
+whole "$C" FAIL_CALL=refs/tags/origin/main
+equals 'history: shadowing refs git cannot list are refused' "$RC:$OUT" '2:these refs hide refs/remotes/origin/main behind its short name: (git could not list them)'
+NOT_ALONE='2:origin/main does not name refs/remotes/origin/main alone here; look for a file origin/main in the git dir, or a remote ref that is a symbolic ref.'
+mkdir -p "$SHARED/origin" && printf '%s\n' "$M0" >"$SHARED/origin/main" || exit 1
+whole "$C"
+equals 'history: a plain file origin/main in the git dir is refused' "$RC:$OUT" "$NOT_ALONE"
+rm -f -- "${SHARED:?}/origin/main" || exit 1
+whole "$C" FAIL_CALL=--symbolic-full-name
+equals 'history: a failed short-name question is refused, whatever it printed' "$RC:$OUT" "$NOT_ALONE"
+
+git -C "$C" update-ref refs/remotes/origin/main "$M3^{tree}" || exit 1
+whole "$C"
+equals 'history: a remote main ref that names no commit is refused' "$RC:$OUT" '2:refs/remotes/origin/main does not resolve, so there is no range to scan.'
+git -C "$C" update-ref -d refs/remotes/origin/main || exit 1
+whole "$C"
+equals 'history: a missing refs/remotes/origin/main is refused' "$RC:$OUT" '2:refs/remotes/origin/main does not resolve, so there is no range to scan.'
 
 if [ "$fails" -eq 0 ]; then
     printf 'base-test: all checks passed\n'

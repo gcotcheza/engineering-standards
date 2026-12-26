@@ -39,7 +39,9 @@ conf_get(){
     [ -r "$CONF" ] || { printf '%s' "$2"; return 0; }
     raw="$(grep -aE "^[[:space:]]*$1[[:space:]]*=" "$CONF" 2>/dev/null | tail -1)"
     [ -n "$raw" ] || { printf '%s' "$2"; return 0; }
-    v="$(printf '%s' "$raw" | sed -E "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//; s/[[:space:]]+\$//")"
+    v="${raw#*=}"
+    v="${v#"${v%%[![:space:]]*}"}"
+    v="${v%"${v##*[![:space:]]}"}"
     [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -le 100 ] || return 1
     printf '%s' "$v"
 }
@@ -117,7 +119,7 @@ meter_to_file(){
 meter_pcts(){
     python3 -c '
 import json, sys
-d = json.load(sys.stdin)
+d = json.load(open(sys.argv[1]))
 def pct(x):
     v = (x or {}).get("utilization")
     return None if v is None else float(v)
@@ -129,7 +131,7 @@ for l in d.get("limits") or []:
 if None in (fh, wa, wf):
     sys.exit(3)
 print("%g %g %g" % (fh, wa, wf))
-' <"$TMPJS"
+' "$TMPJS"
 }
 
 main(){

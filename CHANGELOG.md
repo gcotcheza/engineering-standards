@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-26 — the deploy lib refuses a clone known to hide commits from a secrets scan (deploy-lib VERSION 2026-12-26; the standard is unchanged and VERSION is not bumped)
+**Card 1993.** `base.sh` gains `history_whole <git command>...`: 0 in silence, or 2 and one line when the clone is
+shallow, has replacement refs or a grafts file, has `GIT_GRAFT_FILE`, `GIT_REPLACE_REF_BASE` or `GIT_SHALLOW_FILE` set,
+lacks `refs/remotes/origin/main`, or holds anything that shadows the short name `origin/main`. `base_vet` reads
+`refs/remotes/origin/main` in full and its sentences are unchanged. `base-test.sh` holds the cases and
+`scripts/deploy-lib-base-mutants.txt` a row per guard. No app calls it yet (card 1990). Every header is re-stamped
+for the new lib VERSION. Decision: `one-whole-history-check`.
+
+## 2026-12-26 — fleet-budget reads a conf value without sed (the standard is unchanged and VERSION is not bumped)
+**Card 1781.** `conf_get` in `scripts/fleet-budget.sh` cut the key and the padding with a sed script that
+carried the key as `$1`, an expansion inside a sed program; cred-guard card 1236 will refuse that shape. It
+now cuts at the first `=` and strips leading and trailing whitespace with bash parameter expansion, and its
+output is unchanged (14400 raw lines compared, none differ). `scripts/fleet-budget-test.sh` adds cases 5e–5h:
+sed metacharacters, a padded value, an indented key and a value holding `=`. The `grep -aE` that finds the
+line still carries `$1`; the callers pass literal keys only.
+
+## 2026-12-26 — decisions-check and fleet-budget read their input without an expanded sed script or a fed python (the standard is unchanged and VERSION is not bumped)
+The cred-guard cards #159 and 1763 refuse a sed whose script holds an expansion and a python fed code-capable
+stdin. `scripts/decisions-check.sh` now reads a continued pointer line with `mapfile` (cleared before each read,
+so a file it cannot open ends the list as before), with cases 28 and 29; `scripts/fleet-budget.sh` passes the
+meter file to python as an argument. Output is unchanged. Both guards allowed the new scripts as they stood in
+#113; the `scripts/fleet-budget.sh` joined with the card 1781 change was not measured against them.
+
+## 2026-12-26 — gate-run-test's check A14 runs its extracted cleanup line from a file, not through eval (the standard is unchanged and VERSION is not bumped)
+**Card 1733.** A14 in `scripts/gate-run-test.sh` ran the `rm -rf` line it extracts from
+`scripts/lib/gate/run.sh` as `eval` of a variable inside `bash -c` text, a shape the root-exec guard refuses
+after card 1730. It now writes the line to a file in the test's scratch dir and runs that file as nobody; the
+assertion is unchanged.
+
 ## 2026-12-14 — the deploy lib gives an app's job its opening lines (deploy-lib VERSION 2026-12-14; the standard is unchanged and VERSION is not bumped)
 **Card 1924.** `summary.sh` gains `deploy_job_preamble <root> <clock> <deadline>`: set -e, pipefail, the cd,
 the TOO LATE freshness line when a deadline is set, `deploy_git_bounded` verbatim and `DEPLOY_GIT_TIMEOUT`.
