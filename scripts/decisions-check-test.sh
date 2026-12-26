@@ -241,5 +241,19 @@ commit 'Long lines under the header'; run
 matches 'case 27: a header followed by long lines is found' "${OUT}" '^decisions-check: ok \(2 unrolled, 1 rolled up\)$'
 equals  'case 27: exit code' "${RC}" 0
 
+# --- 28. a list continued over two more lines, its last comma on the last line of the file ---
+fresh; printf "a %s: \`first-one\`,\n\`gone-two\`,\n\`gone-three\`,\n" "${KW}" >"${R}/src/e.md"; git -C "${R}" add -- src; run
+matches 'case 28a: the first continued line is read' "${OUT}" 'src/e.md:2: pointer to gone-two '
+matches 'case 28b: the second continued line is read' "${OUT}" 'src/e.md:3: pointer to gone-three '
+equals  'case 28: only those two' "$(grep -c 'pointer to' <<<"${OUT}")" 2
+matches 'case 28: the read past the last line ends the list' "${OUT}" '^decisions-check: 2 finding\(s\)$'
+equals  'case 28: exit code' "${RC}" 1
+
+# --- 29. a continued list in a file git grep quotes reads no line left over from the file before ---
+fresh; printf "a %s: \`first-one\`,\n\`gone-b\`\n" "${KW}" >"${R}/src/a.md"; printf "b %s: \`first-one\`,\n" "${KW}" >"${R}/src/z$(printf '\303\251').md"
+git -C "${R}" add -- src; run
+equals  'case 29: only the real dangling slug' "$(grep -c 'pointer to' <<<"${OUT}")" 1
+matches 'case 29: it is the one on line 2 of a.md' "${OUT}" 'src/a.md:2: pointer to gone-b '
+
 if [ "${fails}" -gt 0 ]; then printf '%s failure(s)\n' "${fails}" >&2; exit 1; fi
 printf 'decisions-check-test: all cases passed\n'

@@ -117,7 +117,7 @@ meter_to_file(){
 meter_pcts(){
     python3 -c '
 import json, sys
-d = json.load(sys.stdin)
+d = json.load(open(sys.argv[1]))
 def pct(x):
     v = (x or {}).get("utilization")
     return None if v is None else float(v)
@@ -129,7 +129,7 @@ for l in d.get("limits") or []:
 if None in (fh, wa, wf):
     sys.exit(3)
 print("%g %g %g" % (fh, wa, wf))
-' <"$TMPJS"
+' "$TMPJS"
 }
 
 main(){
