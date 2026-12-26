@@ -235,7 +235,7 @@ for ref in refs/heads/origin/main refs/tags/origin/main refs/origin/main; do
 done
 whole "$C" FAIL_CALL=refs/tags/origin/main
 equals 'history: shadowing refs git cannot list are refused' "$RC:$OUT" '2:these refs hide refs/remotes/origin/main behind its short name: (git could not list them)'
-NOT_ALONE='2:origin/main does not name refs/remotes/origin/main alone here; look for a file origin/main in the git dir.'
+NOT_ALONE='2:origin/main does not name refs/remotes/origin/main alone here; look for a file origin/main in the git dir, or a remote ref that is a symbolic ref.'
 mkdir -p "$SHARED/origin" && printf '%s\n' "$M0" >"$SHARED/origin/main" || exit 1
 whole "$C"
 equals 'history: a plain file origin/main in the git dir is refused' "$RC:$OUT" "$NOT_ALONE"
@@ -243,6 +243,9 @@ rm -f -- "${SHARED:?}/origin/main" || exit 1
 whole "$C" FAIL_CALL=--symbolic-full-name
 equals 'history: a failed short-name question is refused, whatever it printed' "$RC:$OUT" "$NOT_ALONE"
 
+git -C "$C" update-ref refs/remotes/origin/main "$M3^{tree}" || exit 1
+whole "$C"
+equals 'history: a remote main ref that names no commit is refused' "$RC:$OUT" '2:refs/remotes/origin/main does not resolve, so there is no range to scan.'
 git -C "$C" update-ref -d refs/remotes/origin/main || exit 1
 whole "$C"
 equals 'history: a missing refs/remotes/origin/main is refused' "$RC:$OUT" '2:refs/remotes/origin/main does not resolve, so there is no range to scan.'

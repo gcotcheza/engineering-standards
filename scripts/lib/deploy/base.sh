@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-26 sha256:b99e8fbc47565d52c40cd401930086bf45b5d8224f50054c31539db1e868f260
+# fleet-deploy-lib 2026-12-26 sha256:3c424f4b526b0231cd2b4edbb5dd124413b4261c6ec54aa7bffa44a8a560ccbe
 # shellcheck shell=bash
 # A gate's --base <sha> stands only when its range holds all of origin/main..HEAD, or on a merged head all
 # the main-line commit taking HEAD in brought. decision: one-base-vet-for-every-gate
@@ -98,5 +98,5 @@ history_whole() {
     shadows=$("$@" for-each-ref --format='%(refname)' refs/heads/origin/main refs/tags/origin/main refs/origin/main 2>/dev/null) || shadows='(git could not list them)'
     [ -z "$shadows" ] || { _base_vet_refuse "these refs hide refs/remotes/origin/main behind its short name: ${shadows//$'\n'/ }"; return; }
     named=$("$@" rev-parse --symbolic-full-name origin/main 2>/dev/null) || named=''
-    [ "$named" = refs/remotes/origin/main ] || { _base_vet_refuse 'origin/main does not name refs/remotes/origin/main alone here; look for a file origin/main in the git dir.'; return; }
+    [ "$named" = refs/remotes/origin/main ] || { _base_vet_refuse 'origin/main does not name refs/remotes/origin/main alone here; look for a file origin/main in the git dir, or a remote ref that is a symbolic ref.'; return; }
 }
