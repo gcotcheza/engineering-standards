@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-26 — the deploy lib refuses a clone that can hide commits from a secrets scan (deploy-lib VERSION 2026-12-26; the standard is unchanged and VERSION is not bumped)
+**Card 1993.** `base.sh` gains `history_whole <git command>...`: 0 in silence, or 2 and one line when the clone is
+shallow, has replacement refs or a grafts file, has `GIT_GRAFT_FILE`, `GIT_REPLACE_REF_BASE` or `GIT_SHALLOW_FILE` set,
+lacks `refs/remotes/origin/main`, or holds anything that shadows the short name `origin/main`. `base_vet` reads
+`refs/remotes/origin/main` in full and its sentences are unchanged. `base-test.sh` holds the cases and
+`scripts/deploy-lib-base-mutants.txt` a row per guard. No app calls it yet (card 1990). Every header is re-stamped
+for the new lib VERSION. Decision: `one-whole-history-check`.
+
 ## 2026-12-26 — fleet-budget reads a conf value without sed (the standard is unchanged and VERSION is not bumped)
 **Card 1781.** `conf_get` in `scripts/fleet-budget.sh` cut the key and the padding with a sed script that
 carried the key as `$1`, an expansion inside a sed program; cred-guard card 1236 will refuse that shape. It
