@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-26 — fleet-budget reads a conf value without sed (the standard is unchanged and VERSION is not bumped)
+**Card 1781.** `conf_get` in `scripts/fleet-budget.sh` cut the key and the padding with a sed script that
+carried the key as `$1`, an expansion inside a sed program; cred-guard card 1236 will refuse that shape. It
+now cuts at the first `=` and strips leading and trailing whitespace with bash parameter expansion, and its
+output is unchanged (14400 raw lines compared, none differ). `scripts/fleet-budget-test.sh` adds cases 5e–5h:
+sed metacharacters, a padded value, an indented key and a value holding `=`. The `grep -aE` that finds the
+line still carries `$1`; the callers pass literal keys only.
+
 ## 2026-12-26 — decisions-check and fleet-budget read their input without an expanded sed script or a fed python (the standard is unchanged and VERSION is not bumped)
 The cred-guard cards #159 and 1763 refuse a sed whose script holds an expansion and a python fed code-capable
 stdin. `scripts/decisions-check.sh` now reads a continued pointer line with `mapfile` (cleared before each read,

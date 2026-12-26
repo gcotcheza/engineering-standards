@@ -39,7 +39,9 @@ conf_get(){
     [ -r "$CONF" ] || { printf '%s' "$2"; return 0; }
     raw="$(grep -aE "^[[:space:]]*$1[[:space:]]*=" "$CONF" 2>/dev/null | tail -1)"
     [ -n "$raw" ] || { printf '%s' "$2"; return 0; }
-    v="$(printf '%s' "$raw" | sed -E "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//; s/[[:space:]]+\$//")"
+    v="${raw#*=}"
+    v="${v#"${v%%[![:space:]]*}"}"
+    v="${v%"${v##*[![:space:]]}"}"
     [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -le 100 ] || return 1
     printf '%s' "$v"
 }
