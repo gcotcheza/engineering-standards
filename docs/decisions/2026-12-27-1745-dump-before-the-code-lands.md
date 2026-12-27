@@ -1,0 +1,17 @@
+# A deploy dumps the database before the code lands
+
+Nine apps run migrations on deploy with no dump of their own: Orbit, Fineprint, Health Tracker, Memento, Scribly, Reflection and MoneyWise on Postgres, KidsQuest and Quizpot on MySQL. The only way back from a bad migration was the nightly dump, up to a day old. `scripts/lib/deploy/dump.sh` gives every app the same step (card 2005). Each app adopts it in its own pull request.
+
+The dump runs after `git fetch` and before the fast-forward. The live checkout is bind-mounted, so a refusal after the merge would leave new code on the old schema. Before it, any failure (the folder, the space, the time limit, the read-back) stops the deploy before the code moves, and the live site is untouched. The cost is that rows written between the dump and the migration are not in the dump.
+
+Every app passes the same values: the folder `/var/backups/db-predeploy/<app>`, keep 3, and a time limit of 300 seconds. The limit applies to the dump and to the Postgres read-back separately. The folder is 0700 and the files are 0600. Root's part of the deploy writes them, because an app user cannot. A folder that exists with another owner or mode is refused and never repaired, since something else made it so. These files hold real personal data, so few are kept.
+
+These copies do not go off the box; the nightly dump already does. They exist to undo a deploy, and nothing else.
+
+A dump is skipped only when two proofs hold: the merge touches none of the paths the app names (its migrations folder and `composer.lock`, since a package can ship a migration), and the app's own status command exits 0 on the live code. The status command alone cannot see files that have not landed yet. Every doubt, such as a git error or a missing command, means a dump.
+
+A Postgres dump is read back in full with `pg_restore -f /dev/null`. `pg_restore -l` reads only the table of contents: on a real dump cut short it exited 0 on Postgres 16.16 and 18.6, and the full read exited 1. A MySQL dump must be a whole gzip file whose last line starts with `-- Dump completed`. The order is read back, then final name, then prune, so an older good dump is never removed for one that was not proved.
+
+The time limit is set twice. The inner `timeout` runs in the container, because ending the docker client alone leaves the tool there holding its locks. The outer one ends a client that hangs. On MySQL, a server session that was waiting for another session's table lock stays until that lock is released, although `mysqldump` itself is gone.
+
+The library does not restore. Each app's round adds that to its runbook, and it restores into a fresh database: restoring over the live one leaves behind the tables a bad migration added.
