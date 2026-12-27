@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-27 sha256:c9e8cae75513e096f2196795e5f2371deaf391d2ab4158e62814ef6b0b83c0f2
+# fleet-deploy-lib 2026-12-27 sha256:6092ec8ea742d6a44342ee895b3b848a4eb5d1196d58d0ba64ed9491e5929e51
 # shellcheck shell=bash
 # Dumps an app's database before a deploy lands new code. decision: dump-before-the-code-lands
 # A deploy job that is its own bash carries all of it: put the output of deploy_dump_carry in the job's text.
@@ -68,11 +68,12 @@ deploy_dump_settings_ok() {
 }
 
 # deploy_dump's umask 077 is what leaves a parent made here at 0700; -m reaches only the last directory.
+# Not `install -d`: GNU's makes a missing parent 0755 whatever the umask.
 deploy_dump_dir_ready() {
     local dir=$1
     [[ $dir == /* ]] || deploy_dump_refuse "$(printf %q "$dir") is not an absolute directory" || return 1
     [ "$(realpath -m -- "$dir")" = "$dir" ] || deploy_dump_refuse "$(printf %q "$dir") is not a plain path: it goes through a link, a dot part or a spare slash" || return 1
-    [ -e "$dir" ] || install -d -m 700 -- "$dir" || deploy_dump_refuse "$dir could not be made" || return 1
+    [ -e "$dir" ] || mkdir -p -m 700 -- "$dir" || deploy_dump_refuse "$dir could not be made" || return 1
     [ -d "$dir" ] || deploy_dump_refuse "$dir is not a directory" || return 1
     [ "$(stat -c '%u %a' -- "$dir")" = "$(id -u) 700" ] || deploy_dump_refuse "$dir is not owned by uid $(id -u) with mode 0700, and it is left as it is" || return 1
 }
