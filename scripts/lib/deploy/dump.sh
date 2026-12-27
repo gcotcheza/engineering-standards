@@ -1,37 +1,42 @@
-# fleet-deploy-lib 2026-12-27 sha256:2ca5bf6dd126c1cf72e9d73338e3ba58a35302c574643936da76428a44356aeb
+# fleet-deploy-lib 2026-12-27 sha256:c9e8cae75513e096f2196795e5f2371deaf391d2ab4158e62814ef6b0b83c0f2
 # shellcheck shell=bash
 # Dumps an app's database before a deploy lands new code. decision: dump-before-the-code-lands
 # A deploy job that is its own bash carries all of it: put the output of deploy_dump_carry in the job's text.
 
 deploy_dump_carry() {
-    declare -f deploy_git_bounded deploy_dump_needed deploy_dump deploy_dump_refuse deploy_dump_settings_ok \
+    declare -f deploy_git_bounded deploy_dump_skippable deploy_dump deploy_dump_refuse deploy_dump_settings_ok \
         deploy_dump_dir_ready deploy_dump_clear deploy_dump_names deploy_dump_space deploy_dump_exec \
         deploy_dump_failed deploy_dump_pg deploy_dump_mysql deploy_dump_publish deploy_dump_prune deploy_dump_carry
 }
 
-# deploy_dump_needed "<git words>" <before> <merge> "<paths>" <status command…>: 1 (skip) only when the merge
-# touches none of the paths and the status command says no migration is pending; every doubt is 0 (dump).
-deploy_dump_needed() {
-    local IFS=$' \t\n' before=${2-} merge=${3-} git=() paths=()
+# deploy_dump_skippable "<git words>" <before> <merge> "<paths>" <status command…> || deploy_dump … || exit 1
+# It is 0 only when a skip is proved, 1 for every doubt. The status command is an external command, not a shell function.
+deploy_dump_skippable() {
+    # shellcheck disable=SC2034 # n and on are deploy_git_bounded's: assigning to a readonly one drops the caller's whole line
+    local IFS=$' \t\n' before=${2-} merge=${3-} git=() paths=() path n o e wo we rc DEPLOY_GIT_OUT DEPLOY_GIT_ERR DEPLOY_GIT_STDERR || { printf 'database dump needed: a variable name this check uses is readonly in the caller\n'; return 1; }
     read -r -d '' -a git <<<"${1-}" || :
     read -r -d '' -a paths <<<"${4-}" || :
-    [[ -n $before && -n $merge ]] || { printf 'database dump needed: the live commit or the merge commit is not known\n'; return 0; }
-    [ "${#paths[@]}" -gt 0 ] || { printf 'database dump needed: no migration paths were named\n'; return 0; }
-    [ "$#" -gt 4 ] || { printf 'database dump needed: no migration status command was given\n'; return 0; }
-    deploy_git_bounded "${git[@]}" diff --no-ext-diff --no-renames --name-only "$before" "$merge" -- "${paths[@]}" || { printf 'database dump needed: git could not say what the merge changes (%s)\n' "${DEPLOY_GIT_ERR:-git diff failed}"; return 0; }
-    [ -z "$DEPLOY_GIT_OUT" ] || { printf 'database dump needed: the merge changes %s\n' "${DEPLOY_GIT_OUT//$'\n'/ }"; return 0; }
-    ("${@:5}") </dev/null >/dev/null 2>&1 || { printf 'database dump needed: the migration status command did not say everything has run\n'; return 0; }
+    [[ -n $before && -n $merge ]] || { printf 'database dump needed: the live commit or the merge commit is not known\n'; return 1; }
+    [ "${#paths[@]}" -gt 0 ] || { printf 'database dump needed: no migration paths were named\n'; return 1; }
+    [ "$#" -gt 4 ] || { printf 'database dump needed: no migration status command was given\n'; return 1; }
+    deploy_git_bounded "${git[@]}" diff --no-ext-diff --no-renames --name-only "$before" "$merge" -- "${paths[@]}" || { printf 'database dump needed: git could not say what the merge changes (%s)\n' "${DEPLOY_GIT_ERR:-git diff failed}"; return 1; }
+    [ -z "$DEPLOY_GIT_OUT" ] || { printf 'database dump needed: the merge changes %s\n' "${DEPLOY_GIT_OUT//$'\n'/ }"; return 1; }
+    for path in "${paths[@]}"; do
+        deploy_git_bounded "${git[@]}" ls-tree --name-only "$merge" -- "$path" || { printf 'database dump needed: git could not say whether %s exists (%s)\n' "$path" "${DEPLOY_GIT_ERR:-git ls-tree failed}"; return 1; }
+        [ -n "$DEPLOY_GIT_OUT" ] || { printf 'database dump needed: the merge commit has no path %s\n' "$path"; return 1; }
+    done
+    /usr/bin/timeout -k 5 60 "${@:5}" </dev/null >/dev/null 2>&1 || { printf 'database dump needed: the migration status command did not say everything has run\n'; return 1; }
     printf 'database dump skipped: the merge changes none of [%s] and no migration is pending\n' "${paths[*]}"
-    return 1
 }
 
 # deploy_dump <pg|mysql> <dir> <label> <keep> <min free KiB> <timeout seconds> <exec words, ending in the service…>
-# Every app passes dir /var/backups/db-predeploy/<app>, keep 3 and timeout 300, from root's part of the deploy.
+# Every app: /var/backups/db-predeploy/<app>, keep 3, timeout 300, as root. The exec is `exec -T` or `exec -i`, never -t.
 deploy_dump() (
     umask 077
-    export LC_ALL=C
+    export LC_ALL=C || deploy_dump_refuse 'LC_ALL is readonly in the caller' || return 1
     [ "$#" -ge 7 ] || deploy_dump_refuse 'it needs an engine, a directory, a label, keep, min free KiB, a timeout and the exec words' || return 1
-    engine=$1 dir=$2 label=$3 keep=$4 min_free=$5 limit=$6
+    # The names from number on belong to the functions below, so one guard covers every `local` they have.
+    local engine=$1 dir=$2 label=$3 keep=$4 min_free=$5 limit=$6 partial errors stamp suffix name number file names free need size twice setup tool started codes last final || deploy_dump_refuse 'a variable name it uses is readonly in the caller' || return 1
     shift 6
     partial=$dir/.deploy-dump.partial errors=$dir/.deploy-dump.errors
     deploy_dump_settings_ok "$engine" "$label" "$keep" "$min_free" "$limit" || return 1
@@ -85,7 +90,7 @@ deploy_dump_names() {
     local names
     names=$(cd -- "$1" && find . -maxdepth 1 -regextype posix-extended -type f \
         -regex '\./[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9._-]+-before-migrate\.(dump|sql\.gz)' -printf '%f\n') || return 1
-    [ -z "$names" ] || sort -r <<<"$names"
+    sort -r <<<"$names"
 }
 
 deploy_dump_space() {
@@ -146,6 +151,7 @@ deploy_dump_mysql() {
     gzip -t -- "$partial" 2>/dev/null || deploy_dump_refuse 'the dump is not a whole gzip file' || return 1
     last=$(gzip -dc -- "$partial" | tail -n 1)
     [ -n "$last" ] || deploy_dump_refuse 'mysqldump wrote an empty dump' || return 1
+    [[ $last != *$'\r' ]] || deploy_dump_refuse 'the dump went through a terminal, which changed its line ends: use exec -T or exec -i, never -t' || return 1
     [[ $last == '-- Dump completed'* ]] || deploy_dump_refuse 'the dump does not end in -- Dump completed, so it is cut short' || return 1
 }
 
@@ -157,7 +163,7 @@ deploy_dump_publish() {
 
 # The new dump is never a candidate, even when a clock step makes an older one sort above it.
 deploy_dump_prune() {
-    local dir=$1 keep=$2 new=$3 names old=() name
+    local dir=$1 keep=$2 new=$3 names old=() name || { printf 'NOTE: a variable name the prune uses is readonly in the caller, so no older dump was pruned\n'; return 0; }
     names=$(deploy_dump_names "$dir") || { printf 'NOTE: the older dumps in %s could not be listed, so none was pruned\n' "$dir"; return 0; }
     mapfile -t old < <(grep -vxF -- "$new" <<<"$names" | tail -n "+$keep")
     [ "${#old[@]}" -gt 0 ] || return 0

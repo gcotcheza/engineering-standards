@@ -5,7 +5,7 @@
 set -uo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 LIB_DIR="${DEPLOY_LIB_DIR:-${SCRIPT_DIR}}"
-SECTIONS='needed settings dir space pg mysql slow hung publish prune scope carry'
+SECTIONS='skippable settings dir space pg mysql slow hung publish prune scope carry'
 fails=0
 pass() { printf 'ok   %s\n' "$*"; }
 fail() { printf 'FAIL %s\n' "$*" >&2; fails=$((fails + 1)); }
@@ -33,11 +33,20 @@ EOF
 tool "${HOST_BIN}/git" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >>"$CASE/git-argv"
-case "$MODE" in
-    changed) printf 'database/migrations/1.php\ncomposer.lock\n' ;;
-    git-fails) echo 'fatal: bad object' >&2; exit 128 ;;
-    git-slow) exec sleep 20 ;;
+case "$MODE:$*" in
+    changed:*) printf 'database/migrations/1.php\ncomposer.lock\n' ;;
+    git-fails:*) echo 'fatal: bad object' >&2; exit 128 ;;
+    git-slow:*) exec sleep 20 ;;
+    tree-fails:*ls-tree*) echo 'fatal: not a tree object' >&2; exit 128 ;;
+    no-lock:*ls-tree*composer.lock) ;;
+    *ls-tree*) printf '%s\n' "${!#}" ;;
 esac
+EOF
+tool "${HOST_BIN}/status" <<'EOF'
+#!/bin/bash
+tr '\0' ' ' <"/proc/$PPID/cmdline" >"$CASE/status-parent"
+echo NOISE; echo NOISE >&2
+! read -r _
 EOF
 tool "${BOX_BIN}/pg_dump" <<'EOF'
 #!/bin/bash
@@ -67,13 +76,14 @@ case "$MODE" in
     empty) exit 0 ;;
     slow) exec sleep 20 ;;
     cut) printf 'INSERT INTO t VALUES (1);\n'; exit 0 ;;
+    terminal) printf 'INSERT INTO t VALUES (1);\r\n-- Dump completed on 2026-01-02\r\n'; exit 0 ;;
 esac
 printf 'INSERT INTO t VALUES (1);\n-- Dump completed on 2026-01-02\n'
 [ "$MODE" != fails ] || { echo 'mysqldump: Got error: 2013' >&2; exit 3; }
 EOF
 # summary.sh refuses to be sourced outside a root-only tree, so its one function is read out of it.
 sed -n '/^deploy_git_bounded() {$/,/^}$/p' "${SCRIPT_DIR}/summary.sh" >"${BOUNDED}"
-for name in docker git; do
+for name in docker git status; do
     equals "the fake ${name}" "$(PATH="${HOST_BIN}" type -P "${name}")" "${HOST_BIN}/${name}"
     equals "the kind of ${name}" "$(PATH="${HOST_BIN}" type -t "${name}")" file
 done
@@ -126,45 +136,51 @@ dumped() {  # dumped WHAT: exit 0, one new dump of mode 0600, no partial and no 
 }
 
 # --- the sections ---------------------------------------------------------------
-section_needed() {
-    local before=aaa merge=bbb paths='database/migrations composer.lock' git='git -C /srv/x'
-    ask() { run deploy_dump_needed "${git}" "${before}" "${merge}" "${paths}" "$@"; }
+section_skippable() {
+    local before=aaa merge=bbb paths='database/migrations composer.lock' git='git -C /srv/x' name
+    ask() { run deploy_dump_skippable "${git}" "${before}" "${merge}" "${paths}" "$@"; }
     must_dump() {
-        equals "needed: $1: exit" "${RC}" 0
-        contains "needed: $1: says why" "${OUT}" "database dump needed: $2"
-        absent "needed: $1: does not say skipped" "${OUT}" skipped
+        equals "skippable: $1: exit" "${RC}" 1
+        contains "skippable: $1: says why" "${OUT}" "database dump needed: $2"
+        absent "skippable: $1: does not say skipped" "${OUT}" skipped
     }
-    fresh needed-skip; ask true
-    equals 'needed: both proofs hold: exit' "${RC}" 1
-    equals 'needed: both proofs hold: output' "${OUT}" 'database dump skipped: the merge changes none of [database/migrations composer.lock] and no migration is pending'
-    equals 'needed: the git call' "$(cat "${CASE}/git-argv")" '-C /srv/x diff --no-ext-diff --no-renames --name-only aaa bbb -- database/migrations composer.lock'
-    fresh needed-strict; OPTS='set -euo pipefail;'; stub ask_if 'if deploy_dump_needed "$@"; then echo DUMP; else echo SKIP; fi'
-    run ask_if "${git}" aaa bbb "${paths}" true
-    contains 'needed: under set -euo pipefail it still skips' "${OUT}" SKIP
-    fresh needed-changed; MODE=changed; ask true
+    may_skip() {
+        equals "skippable: $1: exit" "${RC}" 0
+        equals "skippable: $1: output" "${OUT}" 'database dump skipped: the merge changes none of [database/migrations composer.lock] and no migration is pending'
+    }
+    fresh skippable; ask true; may_skip 'both proofs hold'
+    equals 'skippable: the git calls' "$(cat "${CASE}/git-argv")" '-C /srv/x diff --no-ext-diff --no-renames --name-only aaa bbb -- database/migrations composer.lock
+-C /srv/x ls-tree --name-only bbb -- database/migrations
+-C /srv/x ls-tree --name-only bbb -- composer.lock'
+    fresh strict; OPTS='set -euo pipefail;'; ask true; may_skip 'under set -euo pipefail'
+    fresh ifs; echo 'IFS=:' >"${CASE}/fakes.sh"; ask true; may_skip 'a caller with its own IFS'
+    for name in IFS before merge git paths path n o e wo we rc DEPLOY_GIT_OUT DEPLOY_GIT_ERR DEPLOY_GIT_STDERR; do
+        fresh "readonly-${name}"; echo "readonly ${name}=1" >"${CASE}/fakes.sh"; ask true; must_dump "a caller with a readonly ${name}" 'a variable name this check uses is readonly in the caller'
+    done
+    fresh changed; MODE=changed; ask true
     must_dump 'the merge changes a path' 'the merge changes database/migrations/1.php composer.lock'
-    equals 'needed: one line' "$(wc -l <<<"${OUT}")" 1
-    fresh needed-git-fails; MODE='git-fails'; ask true; must_dump 'git fails' 'git could not say what the merge changes'
-    fresh needed-git-slow; MODE='git-slow'; GIT_LIMIT=1; ask true; GIT_LIMIT=''; must_dump 'git times out' 'git could not say what the merge changes (git did not answer in 1s)'
-    fresh needed-no-bounded; stub unset_it 'unset -f deploy_git_bounded; deploy_dump_needed "$@"'
+    equals 'skippable: one line' "$(wc -l <<<"${OUT}")" 1
+    fresh git-fails; MODE='git-fails'; ask true; must_dump 'git fails' 'git could not say what the merge changes'
+    fresh git-slow; MODE='git-slow'; GIT_LIMIT=1; ask true; GIT_LIMIT=''; must_dump 'git times out' 'git could not say what the merge changes (git did not answer in 1s)'
+    fresh no-bounded; stub unset_it 'unset -f deploy_git_bounded; deploy_dump_skippable "$@"'
     run unset_it "${git}" aaa bbb "${paths}" true; must_dump 'deploy_git_bounded was not carried' 'git could not say'
-    fresh needed-before; before=''; ask true; must_dump 'no live commit' 'the live commit or the merge commit is not known'; before=aaa
-    fresh needed-merge; merge=''; ask true; must_dump 'no merge commit' 'the live commit or the merge commit is not known'; merge=bbb
-    fresh needed-paths; paths=$' \n'; ask true; must_dump 'no paths' 'no migration paths were named'
+    fresh no-lock; MODE='no-lock'; ask true; must_dump 'a named path is not in the merge commit' 'the merge commit has no path composer.lock'
+    fresh tree-fails; MODE='tree-fails'; ask true; must_dump 'git cannot look a path up' 'git could not say whether database/migrations exists'
+    fresh before; before=''; ask true; must_dump 'no live commit' 'the live commit or the merge commit is not known'; before=aaa
+    fresh merge; merge=''; ask true; must_dump 'no merge commit' 'the live commit or the merge commit is not known'; merge=bbb
+    fresh paths; paths=$' \n'; ask true; must_dump 'no paths' 'no migration paths were named'
     paths=$'database/migrations\ncomposer.lock'; ask true
-    contains 'needed: paths on two lines all reach git' "$(tail -n 1 "${CASE}/git-argv")" '-- database/migrations composer.lock'
+    contains 'skippable: paths on two lines all reach git' "$(cat "${CASE}/git-argv")" '-- database/migrations composer.lock'
     : >"${CASE}/m1"; paths='m*'; ask true
-    contains 'needed: a path is not expanded against the current directory' "$(tail -n 1 "${CASE}/git-argv")" '-- m*'
+    contains 'skippable: a path is not expanded against the current directory' "$(tail -n 1 "${CASE}/git-argv")" '-- m*'
     paths='database/migrations composer.lock'
-    fresh needed-no-status; ask; must_dump 'no status command' 'no migration status command was given'
-    fresh needed-pending; ask false; must_dump 'a migration is pending' 'the migration status command did not say everything has run'
-    fresh needed-status-missing; ask no-such-command; must_dump 'the status command is missing' 'the migration status command did not say'
-    absent 'needed: and its error is not relayed' "${OUT}" 'not found'
-    fresh needed-noise; stub status 'echo NOISE; echo NOISE >&2; ! read -r _'; ask status
-    equals 'needed: a status command reads /dev/null: exit' "${RC}" 1
-    absent 'needed: a status command is not relayed' "${OUT}" NOISE
-    fresh needed-exits; stub status 'exit 0'; ask status
-    contains 'needed: a status function that exits does not end the job' "${OUT}" 'database dump skipped'
+    fresh no-status; ask; must_dump 'no status command' 'no migration status command was given'
+    fresh pending; ask false; must_dump 'a migration is pending' 'the migration status command did not say everything has run'
+    fresh status-missing; ask no-such-command; must_dump 'the status command is missing' 'the migration status command did not say'
+    absent 'skippable: and its error is not relayed' "${OUT}" 'not found'
+    fresh status-function; stub all_run 'return 0'; ask all_run; must_dump 'the status command is a shell function' 'the migration status command did not say'
+    fresh status-external; ask status; may_skip 'a status command that prints and reads its stdin'
+    equals 'skippable: a status command is bounded' "$(cat "${CASE}/status-parent")" '/usr/bin/timeout -k 5 60 status '
 }
 
 section_settings() {
@@ -274,6 +290,7 @@ section_mysql() {
     absent 'mysqldump fails: no password in the output' "${OUT}" "${SECRET}"
     fresh mysql-empty; MODE=empty; dump mysql; refused 'an empty mysql dump' 'mysqldump wrote an empty dump'
     fresh mysql-cut; MODE='cut'; dump mysql; refused 'a mysql dump cut short' 'the dump does not end in -- Dump completed'
+    fresh mysql-terminal; MODE=terminal; dump mysql; refused 'a mysql dump that went through a terminal' 'the dump went through a terminal'
     fresh mysql-gzip-write; stub gzip 'command gzip "$@"; [ "$1" != -c ]'; dump mysql; refused 'gzip cannot write' 'gzip could not write the dump (exit 1)'
     fresh mysql-gzip-test; stub gzip '[ "$1" != -t ] || return 1; command gzip "$@"'; dump mysql; refused 'a broken gzip file' 'the dump is not a whole gzip file'
     for name in MYSQL_USER MYSQL_PASSWORD MYSQL_DATABASE; do
@@ -305,11 +322,13 @@ section_publish() {
     fresh name-link; stub date 'echo 20260102T030405Z'; ln -s nowhere "${DIR}/${taken}"; KEPT="$(listing)"; dump pg
     refused 'a final name that is a dangling link' "${DIR}/${taken} already exists"
     fresh move-fails; stub mv 'return 1'; dump pg; refused 'the move fails' "the dump could not be moved to ${DIR}/"
+    fresh move-late-dir; stub date 'echo 20260102T030405Z'; stub mv 'mkdir -- "${!#}"; command mv "$@"'; KEPT="${OLD}"$'\n'"${taken}"; dump pg
+    refused 'a directory that takes the final name just before the move' "the dump could not be moved to ${DIR}/${taken}"
     fresh clock; stub date 'return 1'; dump pg; refused 'the clock cannot be read' 'the clock could not be read'
 }
 
 section_prune() {
-    local day foreign
+    local day foreign name
     olds() { for day in 03 01 05 02 04; do printf old >"${DIR}/202101${day}T000000Z-x-before-migrate.$([ "${day}" = 04 ] && echo sql.gz || echo dump)"; done; }
     fresh prune; olds; stub rm 'printf "RM %s\n" "$*"; command rm "$@"'
     foreign=("${OLD}.bak" "x${OLD}" notes.txt '20200101T000000Z-a b-before-migrate.dump' 20200101T000000Z-before-migrate.dump 2020-before-migrate.dump $'a\n20200102T000000Z-n-before-migrate.dump')
@@ -335,15 +354,30 @@ section_prune() {
     dumped 'a prune that fails'; contains 'a prune that fails is a NOTE' "${OUT}" "NOTE: ${DIR}/${OLD} could not be removed"
     fresh prune-unlisted; KEEP=1; stub find '[ ! -e "$CASE/listed" ] || return 1; : >"$CASE/listed"; command find "$@"'; dump pg
     dumped 'a prune that cannot list'; contains 'a prune that cannot list is a NOTE' "${OUT}" "NOTE: the older dumps in ${DIR} could not be listed"
+    for name in new old; do
+        fresh "prune-readonly-${name}"; KEEP=1; echo "readonly ${name}=${OLD}" >"${CASE}/fakes.sh"; dump pg; dumped "a caller with a readonly ${name}"
+        contains "a caller with a readonly ${name}: a NOTE" "${OUT}" 'NOTE: a variable name the prune uses is readonly in the caller, so no older dump was pruned'
+        equals "a caller with a readonly ${name}: the old dump stays" "$(listing | head -n 1)" "${OLD}"
+    done
 }
 
 section_scope() {
+    local names name
     fresh scope; stub probe 'umask 027; trap "echo CALLER TRAP" EXIT; deploy_dump "$@"; echo "UMASK $(umask) PARTIAL ${partial-unset}"'
     CALL=probe; dump pg; CALL=''
     dumped 'a caller with its own umask'
     contains "the caller's umask and variables are unchanged" "${OUT}" 'UMASK 0027 PARTIAL unset'
     equals "the caller's own trap still runs, once" "$(grep -c 'CALLER TRAP' <<<"${OUT}")" 1
     fresh noclobber; OPTS='set -Cf;'; dump pg; dumped 'a caller with noclobber and noglob'
+    fresh locale; stub df 'printenv LC_ALL >"$CASE/locale"; command df "$@"'; echo 'export LC_ALL=C.UTF-8' >>"${CASE}/fakes.sh"; dump pg
+    dumped 'a caller with its own locale'; equals 'a caller with its own locale: the tools run in' "$(cat "${CASE}/locale")" C
+    fresh readonly-locale; echo 'readonly LC_ALL=C.UTF-8' >"${CASE}/fakes.sh"; dump pg; refused 'a caller with a readonly LC_ALL' 'LC_ALL is readonly in the caller'
+    # Every `local` of deploy_dump and the functions after it; new and old are the prune's, which only notes them.
+    names="$(sed -n '/^deploy_dump() (/,$s/^    local \(.*\)/\1/p' "${LIB_DIR}/dump.sh" | sed 's/ || .*//' | tr ' ' '\n' | sed 's/=.*//' | sort -u | grep -vxE 'new|old')"
+    equals 'the local names were found' "$(grep -cxE 'engine|stamp|file|started|final' <<<"${names}")" 5
+    for name in ${names}; do
+        fresh "readonly-${name}"; echo "readonly ${name}=1" >"${CASE}/fakes.sh"; dump mysql; refused "a caller with a readonly ${name}" 'a variable name it uses is readonly in the caller'
+    done
     for OPTS_CASE in 'set +e;' 'set -euo pipefail;'; do
         for engine in pg mysql; do
             fresh "options-${engine}-${#OPTS_CASE}"; OPTS="${OPTS_CASE}"; dump "${engine}"; dumped "${engine} under ${OPTS_CASE}"
@@ -353,7 +387,7 @@ section_scope() {
 }
 
 section_carry() {
-    local opts carried
+    local opts carried form ask='deploy_dump_skippable "git -C /srv/x" aaa bbb composer.lock'
     fresh carry; stub everything 'deploy_dump_carry | sed -n "s/^\(deploy[a-z_]*\) () *$/\1/p" | LC_ALL=C sort'
     run everything; carried="${OUT}"
     equals 'the carried functions are the library, and the bounded git' "${carried}" \
@@ -363,16 +397,23 @@ section_carry() {
     for opts in ':' 'set -euo pipefail'; do
         fresh "carried-${#opts}"; run deploy_dump_carry
         printf '%s\n%s\n' "${opts}" "${OUT}" >"${CASE}/job.sh"
-        printf 'if deploy_dump_needed "git -C /srv/x" aaa bbb composer.lock false; then deploy_dump mysql %q %q 3 1 20 docker exec -i db; fi\necho AFTER\n' "${DIR}" "${LABEL}" >>"${CASE}/job.sh"
-        OUT="$(clean_env bash -- "${CASE}/job.sh" 2>&1)"; RC=$?
-        dumped "carried into a fresh bash with [${opts}]"
+        printf '%s\n' "${ask} \"\$1\" || deploy_dump mysql \"\$2\" ${LABEL} 3 1 20 docker exec -i db || exit 1" 'echo AFTER' >>"${CASE}/job.sh"
+        job() { OUT="$(clean_env bash -- "${WORK}/carried-${#opts}/job.sh" "$1" "${DIR}" 2>&1)"; RC=$?; }
+        job false; dumped "carried into a fresh bash with [${opts}]"
         contains "carried into a fresh bash with [${opts}]: and the job goes on" "${OUT}" AFTER
-        fresh "carried-fail-${#opts}"; MODE=fails; cp "${WORK}/carried-${#opts}/job.sh" "${CASE}/job.sh"; sed -i "s|carried-${#opts}/db|carried-fail-${#opts}/db|" "${CASE}/job.sh"
-        OUT="$(clean_env bash -- "${CASE}/job.sh" 2>&1)"
-        contains "carried with [${opts}]: a failing dump is refused" "${OUT}" 'REFUSED: deploy_dump: mysqldump failed (exit 3)'
-        equals "carried with [${opts}]: left in the directory" "$(listing)" "${KEPT}"
-        [ "${opts}" = ':' ] || absent 'carried with set -e: a refusal ends the job' "${OUT}" AFTER
+        fresh "carried-skip-${#opts}"; job true
+        contains "carried with [${opts}]: a proved skip" "${OUT}" 'database dump skipped'
+        contains "carried with [${opts}]: a proved skip goes on" "${OUT}" AFTER
+        equals "carried with [${opts}]: a proved skip dumps nothing" "$(listing)" "${KEPT}"
+        fresh "carried-fail-${#opts}"; MODE=fails; job false; refused "carried with [${opts}]: a failing dump" 'mysqldump failed (exit 3)'
+        absent "carried with [${opts}]: a refusal ends the job" "${OUT}" AFTER
     done
+    form="${ask} true || deploy_dump pg \"\$1\" ${LABEL} 3 1 20 docker exec -i db || exit 1; echo AFTER"
+    fresh lost-both; OUT="$(clean_env bash -c "${form}" _ "${DIR}" 2>&1)"; RC=$?
+    equals 'both functions are missing: exit' "${RC}" 1
+    absent 'both functions are missing: the job ends' "${OUT}" AFTER
+    fresh lost-one; stub lost "unset -f deploy_dump_skippable; ${form}"; run lost "${DIR}"
+    dumped 'only deploy_dump_skippable is missing'; contains 'only deploy_dump_skippable is missing: the job goes on' "${OUT}" AFTER
 }
 
 [ "$#" -gt 0 ] || read -ra chosen <<<"${SECTIONS}"
