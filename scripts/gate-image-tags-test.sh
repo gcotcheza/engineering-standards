@@ -660,9 +660,21 @@ SUBSCRIPTS
     reader_case 162 quoteinbraceprod "${qin}${nl}${PROD}" prod 3
     reader_case 162 quoteinbracedc "${dcdef}esc=\"\${q//\"'\"/}\"${nl}${call}${nl}# don't" prod 3
 
-    # 162: only the delimiter then a ) can close a here-document's $( ), not a ) later in the line.
-    reader_case 162 sqldoc "out=\"\$(cat <<SQL${nl}SQLITE_MODE=max(1)${nl}select 1;${nl}SQL${nl})\"${nl}${GATE}" ok 6
+    # 162: a body line inside $( ) that starts with the delimiter and holds a ) later is refused: bash versions differ.
+    reader_case 162 sqldoc "out=\"\$(cat <<SQL${nl}SQLITE_MODE=max(1)${nl}select 1;${nl}SQL${nl})\"${nl}${GATE}" unread 2 'a here-document its \$\( \) may close, which bash versions read differently'
     reader_case 162 sqldocspace "x=\$(cat <<EOF${nl}EOF )${nl}${PROD}${nl}EOF${nl})" unread 2 'a here-document its \$\( \) may close, which bash versions read differently'
+
+    # 162: with two possible file sets, a tear-down or inspection written out passes; a call that may build does not.
+    local downfn="cleanup() {${nl}  \"\${DOWN[@]}\" " twosets="${nl}}${nl}trap cleanup EXIT${nl}DOWN=(docker compose -f docker-compose.ci.yml)${nl}if [ -n \"\$X\" ]; then${nl}  DOWN=(docker compose -f docker-compose.ci.yml -f docker-compose.yml)${nl}fi${nl}${GATE}"
+    local twobad='DOWN \(more than one file set is possible above this line\)'
+    reader_case 162 splitdown "${downfn}down -v --remove-orphans${twosets}" ok 9
+    reader_case 162 splitconfig "${downfn}config --services${twosets}" ok 9
+    reader_case 162 splitdownunread "${downfn}-f \"\$EXTRA\" down${twosets}" unread 2 '"\$EXTRA"'
+    ! reader_only 162 || lacks 'case 162: splitdownunread no longer names the two sets' "${OUT}" 'more than one file set'
+    reader_case 162 splitbuild "${downfn}build --pull app${twosets}" unread 2 "${twobad}"
+    reader_case 162 splitup "${downfn}up -d app${twosets}" unread 2 "${twobad}"
+    reader_case 162 splitpass "${downfn}\"\$@\"${twosets}" unread 2 "${twobad}"
+    reader_case 162 splitvar "${downfn}\"\$CMD\" app${twosets}" unread 2 "${twobad}"
 
     # 162: a string that holds a command is refused only where it is run as one.
     reader_case 162 heldstr "f() {${nl}  local want='docker run --rm -e X \"\$CI_APP_IMAGE\" true'${nl}  [ \"\$1\" = \"\$want\" ]${nl}}${nl}live_reason=\"docker did not answer in 5s\"${nl}echo \"\$live_reason\"${nl}${GATE}" ok 7

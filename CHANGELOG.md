@@ -12,8 +12,11 @@ from the file the gate sources, so its files and its missing `--pull` are now se
 the function that calls it (155, 159). An array made by `readonly`, `declare -a` or `local -a`, or in a one-line
 function, is read as that array, and a copy `X=("${Y[@]}")` of a list the same file fills holds its files (162).
 A whole copy of a list only a sourced file fills is not judged, and the check prints `lane command not judged`
-with its line (162; the gap stays open on card 1844). What it cannot follow is refused at that line, with the reason:
+with its line (162; the gap stays open on card 1844). Under two possible file sets for such a list, a tear-down
+or inspection written out passes, as under an unread `COMPOSE_FILE` (162). What it cannot follow is refused at that line, with the reason:
 - a here-document, `$( )`, `${ }`, `$[ ]` or `a[ ]` never closed (151, 158);
+- a body line inside `$( )` that starts with its here-document's delimiter and holds a `)` later on the line,
+  such as `SQL_MODE=max(1)` under `<<SQL`, because bash versions end such a body differently (151, 162);
 - an `a[ ]` bash may read as a plain word, holding `<<`, a comment, `(` or `)`, or running past its line (162);
 - a quote never closed (158);
 - a backtick it cannot follow, or one in a here-document that names a compose call or helper (154, 158);

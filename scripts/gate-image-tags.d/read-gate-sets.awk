@@ -168,7 +168,7 @@
                     tok = line; if (HT[body]) sub(/^\t+/, "", tok)
                     if (tok == HD[body]) { HTICK = 0; if (++body > nh) { nh = 0; body = 0 } }
                     else {
-                        if (HR[body] && index(tok, HD[body]) == 1 && substr(tok, length(HD[body]) + 1) ~ /^[ \t]*\)/)
+                        if (HR[body] && index(tok, HD[body]) == 1 && index(substr(tok, length(HD[body]) + 1), ")"))
                             unread(i, "a here-document its $( ) may close, which bash versions read differently")
                         if (!HX[body]) bodyticks(line, i)
                     }
@@ -907,6 +907,8 @@
                     judged = idle ? 0 : 1
                     # A sourced helper this reader could not resolve stops only a call that may build.
                     if (wrap != "" && WSRC && BAD != "" && (idle || subc ~ /^(exec|start|restart|attach)$/)) { FSET = ""; BAD = "" }
+                    # Two possible file sets stop only a call that may build, not a tear-down written out.
+                    if (wrap != "" && WRAPSPLIT && teardown) sub(/^[^;]*\(more than one file set is possible above this line\)(; )?/, "", BAD)
                     # A file this reader could not resolve is a file missing from
                     # the merge, so the rest of the set is not judged either.
                     if (BAD != "") judged = 0
