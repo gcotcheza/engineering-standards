@@ -338,6 +338,7 @@ dc() { docker compose -p "${E2E_PROJECT}" -f "${E2E_FILE}" "$@"; }'
     reader_case 155 libtwodeep "${src}"$'\ndc build app' note 2 '' 'dc() {
     docker compose -f docker-compose.ci.yml "$@"
 }'
+    reader_case 155 libsameline '. scripts/lib/gate/e2e-env.sh && dc build --pull app' unread 1 "${none}" 'dc() { docker compose -f docker-compose.ci.yml "$@"; }'
     reader_case 155 libarray "${src}"$'\n"${DC[@]}" build --pull app' prod 2 '' 'F=docker-compose.yml
 DC=(docker compose -f "${F}")'
     reader_case 155 libchain "${src}"$'\ndc build app' note 2 '' 'DC=(docker compose -f docker-compose.ci.yml)
@@ -510,11 +511,13 @@ KEYWORDS
     reader_case 159 lowerunread "main() { ${call}; }${nl}dc() { ${ci}${nl}true && dc() { ${prod}${nl}main" unread 1 "${split}"
     reader_case 159 liblater "${src}${nl}${call}${nl}dc() { ${prod}" unread 2 "${split}" "dc() { ${ci}"
     reader_case 159 ownunreadbelow "dc() { ${ci}${nl}${call}${nl}true && dc() { ${prod}" ok 2
+    reader_case 159 owntwicebelow "dc() { ${ci}${nl}dc() { ${ci}${nl}${call}${nl}true && dc() { ${prod}" ok 3
     reader_case 159 funcword "function dc() { ${ci}${nl}echo function dc${nl}${call}" ok 3
     reader_case 159 arrayempty "DC=(docker compose -f docker-compose.ci.yml)${nl}false && DC=()${nl}\"\${DC[@]}\" build --pull app" ok 3
+    reader_case 159 arrayother "DC=(docker compose -f docker-compose.ci.yml)${nl}false && DC=(true)${nl}\"\${DC[@]}\" build --pull app" ok 3
     reader_case 159 arraydeclare "${src}${nl}declare -a DC=(docker compose -f docker-compose.yml)${nl}\"\${DC[@]}\" build --pull app" unread 3 "DC ${split#dc }" 'DC=(docker compose -f docker-compose.ci.yml)'
     reader_case 159 arraylocal "${src}${nl}main() {${nl}  local DC=(docker compose -f docker-compose.yml)${nl}  \"\${DC[@]}\" build --pull app${nl}}${nl}main" unread 4 "DC ${split#dc }" 'DC=(docker compose -f docker-compose.ci.yml)'
-    reader_case 159 arraystring "${src}${nl}C='docker compose'${nl}RUN=(\$C -f docker-compose.ci.yml)${nl}\"\${RUN[@]}\" build --pull app" unread 4 "RUN ${split#dc }" 'true && RUN=(docker compose -f docker-compose.yml)'
+    reader_case 159 arraystring "${src}${nl}C='docker compose'${nl}F=docker-compose.ci.yml${nl}if [ -n \"\$X\" ]; then${nl}  RUN=(\$C -f \$F)${nl}fi${nl}\"\${RUN[@]}\" build --pull app" unread 7 "RUN ${split#dc }" 'true && RUN=(docker compose -f docker-compose.yml)'
     reader_case 159 cfsame "export COMPOSE_FILE=docker-compose.yml${nl}${src}${nl}dc() { docker compose \"\$@\"; }${nl}${call}" unread 4 'COMPOSE_FILE \(more than one file set is possible: more than one file assigns it\)' \
         "export COMPOSE_FILE=docker-compose.ci.yml${nl}dc() { docker compose \"\$@\"; }"
     reader_case 159 varexported "${src}${nl}export E2E_FILE${nl}${call}" ok 3 '' "E2E_FILE=docker-compose.yml${nl}${lib}"
