@@ -697,8 +697,9 @@ sha() { printf '%s' "${1//@/}" | sha256sum | cut -c1-64; } # the line as written
 R='git commit --no-@verify -m x'
 H="$(sha "${R}")"
 repo="$(fixture scripts/a.sh 'true' "${R}")"
-line_skip 'a line skip is applied and printed with its hash, count and text' 0 "${repo}" \
-    "hook-bypass-scan: skipped scripts/a.sh:2 sha256 ${H} (1 finding statement(s) hash to it): ${R//@/}" '' "scripts/a.sh:${H}"
+LF='--no-@verify (or a prefix of it)'; LF="${LF//@/}"
+line_skip 'a line skip is applied and printed with its hash, count and rule names' 0 "${repo}" \
+    "hook-bypass-scan: skipped scripts/a.sh:2 sha256 ${H} (1 finding statement(s) hash to it): ${LF}"$'\n' '' "scripts/a.sh:${H}"
 line_skip 'a line skip is printed on every run' 0 "${repo}" "skipped scripts/a.sh:2 sha256 ${H}" '' "scripts/a.sh:${H}"
 line_skip 'a line skip splits at its first colon only' 2 "${repo}" '' 'needs the sha256 of the line' "scripts/a.sh:x:${H}"
 line_skip 'a listed path holding a line skip path and a colon is refused' 2 "$(fixture 'scripts/a:b.sh' "${R}")" '' 'scripts/a:b.sh holds a colon' "scripts/a:${H}"
@@ -722,7 +723,7 @@ repo="$(fixture scripts/a.sh "${R}" 'true' "${R}")"
 line_skip 'one line skip permits one line: the second with its hash is a finding' 1 "${repo}" \
     "hook-bypass-scan: skipped scripts/a.sh:1 sha256 ${H} (2 finding statement(s) hash to it)" 'hook-bypass-scan: scripts/a.sh:3:' "scripts/a.sh:${H}"
 line_skip 'the same line skip given twice permits two lines' 0 "${repo}" \
-    "skipped scripts/a.sh:1 sha256 ${H} (2 finding statement(s) hash to it): ${R//@/}"$'\n'"hook-bypass-scan: skipped scripts/a.sh:3 sha256 ${H} (2" '' "scripts/a.sh:${H}" "scripts/a.sh:${H}"
+    "skipped scripts/a.sh:1 sha256 ${H} (2 finding statement(s) hash to it): ${LF}"$'\n'"hook-bypass-scan: skipped scripts/a.sh:3 sha256 ${H} (2" '' "scripts/a.sh:${H}" "scripts/a.sh:${H}"
 repo="$(fixture scripts/a.sh 'true' 'echo x')"
 line_skip 'a line skip whose line is gone is stale' 1 "${repo}" '' "stale line skip scripts/a.sh:${H}, given 1 time(s) but 0 finding statement(s) hash to it" "scripts/a.sh:${H}"
 line_skip 'a line skip whose file is gone is stale' 1 "${repo}" '' "stale line skip scripts/gone.sh:${H}" "scripts/gone.sh:${H}"
@@ -742,13 +743,22 @@ C1='git commit \' C2='  --no-@verify -m x' CM='  -c core.hooks@Path=/dev/null \'
 repo="$(fixture scripts/a.sh "${C1}" "${C2}")"
 HC="$(sha "${C1}"$'\n'"${C2}")"
 line_skip 'a continued statement is hashed whole, its lines joined by a newline' 0 "${repo}" \
-    "skipped scripts/a.sh:1 sha256 ${HC} (1 finding statement(s) hash to it): ${C1}"$'\n'"${C2//@/}" '' "scripts/a.sh:${HC}"
+    "skipped scripts/a.sh:1 sha256 ${HC} (1 finding statement(s) hash to it): ${LF}"$'\n' '' "scripts/a.sh:${HC}"
 line_skip 'the hash of the first line alone does not skip a continued statement' 1 "${repo}" '' 'hook-bypass-scan: scripts/a.sh:1:' "scripts/a.sh:$(sha "${C1}")"
 line_skip 'a line inserted into a skipped statement goes red' 1 "$(fixture scripts/a.sh "${C1}" "${CM}" "${C2}")" '' 'hook-bypass-scan: scripts/a.sh:1:' "scripts/a.sh:${HC}"
+# A skip names the rules, never the text: a guard never prints what it caught (S2, card 1169).
+M1='git commit --no-@verify -m markerfirst \' M2='  -q markersecond'
+repo="$(fixture scripts/a.sh "${M1}" "${M2}")"
+HM="$(sha "${M1}"$'\n'"${M2}")"
+rc=0; out="$(bash -- "${SCAN}" "${repo}" "scripts/a.sh:${HM}" 2>"${WORK}/stderr")" || rc=$?
+err="$(cat "${WORK}/stderr")"
+if [[ "${rc}" -eq 0 && "${out}" == *"skipped scripts/a.sh:1 sha256 ${HM} (1 finding statement(s) hash to it): ${LF}"* \
+      && "${out}${err}" != *markerfirst* && "${out}${err}" != *markersecond* ]]; then ok 'a skipped statement prints no word of its text, on any of its lines'
+else bad "a skipped statement printed its text or no skip line: exit ${rc}: ${out} ${err}"; fi
 R3="${R//verify/verif}"
 repo="$(fixture scripts/a.sh "${R}" 'true' "${R3}")"
 line_skip 'skips print in argument order' 0 "${repo}" \
-    "skipped scripts/a.sh:3 sha256 $(sha "${R3}") (1 finding statement(s) hash to it): ${R3//@/}"$'\n'"hook-bypass-scan: skipped scripts/a.sh:1 sha256 ${H}" '' "scripts/a.sh:$(sha "${R3}")" "scripts/a.sh:${H}"
+    "skipped scripts/a.sh:3 sha256 $(sha "${R3}") (1 finding statement(s) hash to it): ${LF}"$'\n'"hook-bypass-scan: skipped scripts/a.sh:1 sha256 ${H}" '' "scripts/a.sh:$(sha "${R3}")" "scripts/a.sh:${H}"
 # A skip keys on the statement as written, never its de-quoted or expanded copy, which card 991's passes judge.
 RB='git commit --no-{@verify,} -m x' RS='git commit --no-${x}@verify -m x'
 line_skip 'a line skip applies to a brace-built or spliced flag, hashed as written' 0 "$(fixture scripts/a.sh "${RB}" "${RS}")" \
