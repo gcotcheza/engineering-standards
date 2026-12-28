@@ -386,7 +386,7 @@ function judge(file, n, s, argvn,    p, e, k) {
     if (found == "") return
     # The key is the statement as read, never a de-quoted or expanded copy: another spelling must not share a skip.
     k = (file in lpath) ? file SUBSEP sha256(stmt) : ""
-    if ((k in allowed) && ++count[k] <= allowed[k]) { at[k] = at[k] " " n; text[k] = stmt; return }
+    if ((k in allowed) && ++count[k] <= allowed[k]) { at[k] = at[k] " " n; kinds[k] = substr(found, 2); return }
     printf "%s:%d:%s\n", file, n, found
 }
 BEGIN {
@@ -477,13 +477,14 @@ FNR == 1 { if (held != "") judge(prev, start, held, 0); held = ""; qheld = ""; i
 END {
     if (hashfail) exit 2
     if (held != "") judge(prev, start, held, 0)
-    # One skip permits one statement; each applied one is printed with its lines and how many hash to it, in argument order.
+    # One skip permits one statement; each applied one is printed with its line, how many hash to it and the rules it hit,
+    # in argument order, never its text (decision: hook-bypass-scan-skip-names-rules).
     for (j = 1; j <= nk; j++) {
         k = order[j]
         split(k, a, SUBSEP)
         if (count[k] < allowed[k]) { printf "hook-bypass-scan: stale line skip %s:%s, given %d time(s) but %d finding statement(s) hash to it; drop it.\n", a[1], a[2], allowed[k], count[k] > ENVIRON["HBS_STALE"] }
         m = split(substr(at[k], 2), ns, " ")
-        for (i = 1; i <= m; i++) printf "hook-bypass-scan: skipped %s:%d sha256 %s (%d finding statement(s) hash to it): %s\n", a[1], ns[i], a[2], count[k], text[k] > ENVIRON["HBS_SKIPPED"]
+        for (i = 1; i <= m; i++) printf "hook-bypass-scan: skipped %s:%d sha256 %s (%d finding statement(s) hash to it): %s\n", a[1], ns[i], a[2], count[k], kinds[k] > ENVIRON["HBS_SKIPPED"]
     }
 }
 ' "${files[@]}") || { printf 'hook-bypass-scan: awk could not read the tree, so nothing was judged.\n' >&2; exit 2; }

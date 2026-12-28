@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-28 — the hook-bypass scan names a skipped line's rules, never its text (the standard is unchanged and VERSION is not bumped)
+**Card 1169** (S2). `scripts/hook-bypass-scan.sh` printed each applied line skip with the whole statement it
+permitted, every line of it. It now prints the path, line, hash, count and the rule names a finding line would
+show, and no word of the statement. KidsQuest, Reflection and Scribly run the central scan, so they get this as
+soon as it merges. The test gains a case with a marker word on each line of a skipped statement, and the mutant
+list gains `hb-line-text-back`. Decision: `hook-bypass-scan-skip-names-rules`.
+
 ## 2026-12-14 — the deploy lib gives an app's job its opening lines (deploy-lib VERSION 2026-12-14; the standard is unchanged and VERSION is not bumped)
 **Card 1924.** `summary.sh` gains `deploy_job_preamble <root> <clock> <deadline>`: set -e, pipefail, the cd,
 the TOO LATE freshness line when a deadline is set, `deploy_git_bounded` verbatim and `DEPLOY_GIT_TIMEOUT`.
