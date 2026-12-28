@@ -3172,6 +3172,26 @@ printf 'GATE.LIB=x\n' >"${WORK}/literal-gate.sh"
 OUT="$(bash -c '. "$1"; gate_literal_once "$2" GATE.LIB x' _ "${LIB_DIR}/literal.sh" "${WORK}/literal-gate.sh" 2>&1)"
 equals 'a name that is not a variable name fails the guard' "$?:${OUT}" '1:LITERAL refused: [GATE.LIB] is not a variable name'
 
+# --- 10. the job preamble every app's deploy job opens with (card 1924; its cases moved from GW's card 1132) ---
+TOO_LATE="TOO LATE: the slot came after main's freshness window closed, and nothing moved"
+CASE="${WORK}/preamble"; write_driver
+JOB="$(env -u DEPLOY_GIT_TIMEOUT bash -c '. "$1"; deploy_job_preamble /r "date +%s" 1790001800' _ "${CASE}/lib/summary.sh" 2>&1)"
+equals 'the preamble opens with set -e, pipefail and cd' "$(sed -n 1,3p <<<"${JOB}")" $'set -e\nset -o pipefail\ncd "/r"'
+equals 'the job checks the clock against the deadline after cd' "$(sed -n 4p <<<"${JOB}")" \
+    '[ "$(date +%s)" -le 1790001800 ] || { echo "'"${TOO_LATE}"'"; exit 1; }'
+contains 'the job carries the bounded git verbatim' "${JOB}" "$(bash -c '. "$1"; declare -f deploy_git_bounded' _ "${CASE}/lib/summary.sh")"
+equals 'and ends on the git timeout' "$(tail -1 <<<"${JOB}")" 'DEPLOY_GIT_TIMEOUT=300'
+equals 'a set timeout is carried quoted' \
+    "$(env DEPLOY_GIT_TIMEOUT='5 x' bash -c '. "$1"; deploy_job_preamble /r "date +%s" ""' _ "${CASE}/lib/summary.sh" | tail -1)" \
+    'DEPLOY_GIT_TIMEOUT=5\ x'
+equals 'an empty timeout falls back to 300' \
+    "$(env DEPLOY_GIT_TIMEOUT= bash -c '. "$1"; deploy_job_preamble /r "date +%s" ""' _ "${CASE}/lib/summary.sh" | tail -1)" \
+    'DEPLOY_GIT_TIMEOUT=300'
+equals 'a clock with spaces and % is written as given, not read as a format' \
+    "$(bash -c '. "$1"; deploy_job_preamble /r "printf %d%%s 5" 42' _ "${CASE}/lib/summary.sh" | sed -n 4p)" \
+    '[ "$(printf %d%%s 5)" -le 42 ] || { echo "'"${TOO_LATE}"'"; exit 1; }'
+absent 'no deadline, no freshness line' "$(bash -c '. "$1"; deploy_job_preamble /r "date +%s" ""' _ "${CASE}/lib/summary.sh")" 'TOO LATE'
+
 grew 'the fixture commits added caller=root result=clean lines' \
     "${SUITE_CLEAN_BEFORE}" "$(clean_lines)"
 

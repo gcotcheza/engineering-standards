@@ -6,7 +6,8 @@
 #      canary it must flag — a missing lint is a loud failure, never a skip (C9)
 #   2) shellcheck, style severity, on scripts/lib/{deploy,gate}/*.sh from outside this root, as an app's
 #      gate checks the vendored lib — every `source=` must resolve from the script itself
-#   3) scripts/vendor-perms-check-test.sh and dockerfile-unzip-check-test.sh, under bash and busybox sh
+#   3) scripts/vendor-perms-check-test.sh and dockerfile-unzip-check-test.sh, under bash and busybox sh,
+#      and scripts/gitleaks-fleet-config-test.sh, the fleet gitleaks config against its generator and fixtures
 #   4) scripts/version-text-pair.sh and its own test — VERSION and
 #      ENGINEERING-STANDARDS.md move together, or neither moves — then
 #      scripts/deploy-lib-version.sh and its test (a lib change raises the lib's
@@ -56,7 +57,7 @@ step_name() {
     case "$1" in
         1) printf 'bash -n, guard-diff lint' ;;
         2) printf 'shellcheck lib from outside the root' ;;
-        3) printf 'vendor perms tests' ;;
+        3) printf 'vendor perms and gitleaks config tests' ;;
         4) printf 'version-text-pair' ;;
         5) printf 'T5 mutant tool tests' ;;
         6) printf 'fleet-versions-test.sh' ;;
@@ -147,6 +148,7 @@ step_2() {
 step_3() {
     bash -- "${REPO_ROOT}/scripts/vendor-perms-check-test.sh" || fail_step 3
     bash -- "${REPO_ROOT}/scripts/dockerfile-unzip-check-test.sh" || fail_step 3
+    bash -- "${REPO_ROOT}/scripts/gitleaks-fleet-config-test.sh" || fail_step 3
 }
 
 step_4() {

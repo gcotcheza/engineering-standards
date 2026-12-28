@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-14 — the deploy lib gives an app's job its opening lines (deploy-lib VERSION 2026-12-14; the standard is unchanged and VERSION is not bumped)
+**Card 1924.** `summary.sh` gains `deploy_job_preamble <root> <clock> <deadline>`: set -e, pipefail, the cd,
+the TOO LATE freshness line when a deadline is set, `deploy_git_bounded` verbatim and `DEPLOY_GIT_TIMEOUT`.
+Ghie Writes' deploy-test had to `eval` a sed extract of its `deploy_job` to check those lines, which
+production's root guard refuses; an app's job now calls the function and its test calls it directly. The
+byte-for-byte cases are section 10 of `scripts/lib/deploy/test.sh`. Nothing new is exported. Every header is
+re-stamped for the new lib VERSION. Decision: `deploy-job-preamble`.
+
 ## 2026-12-12 — gate-image-tags counts COMPOSE_FILE only from a plain top-level line (the standard and the deploy lib are unchanged; VERSION is not bumped)
 **Card 1256** (personal-vps's #100 reviews, ruled by the advisor and personal-vps). `COMPOSE_FILE` counts as set
 for a compose call only when a plain top-level line above it assigns it: `COMPOSE_FILE=v`, `export COMPOSE_FILE=v`
