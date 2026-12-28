@@ -12,7 +12,7 @@ from the file the gate sources, so its files and its missing `--pull` are now se
 the function that calls it (155, 159). An array made by `readonly`, `declare -a` or `local -a`, or in a one-line
 function, is read as that array, and a copy `X=("${Y[@]}")` of a list the same file fills holds its files (162).
 A whole copy of a list only a sourced file fills is not judged, and the check prints `lane command not judged`
-with its line (162). What it cannot follow is refused at that line, with the reason:
+with its line (162; the gap stays open on card 1844). What it cannot follow is refused at that line, with the reason:
 - a here-document, `$( )`, `${ }`, `$[ ]` or `a[ ]` never closed (151, 158);
 - an `a[ ]` bash may read as a plain word, holding `<<`, a comment, `(` or `)`, or running past its line (162);
 - a quote never closed (158);
