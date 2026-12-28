@@ -61,8 +61,9 @@
             for (z = i + 1; z < e; z++) L[z] = unescape(L[z], dq)
             return 1
         }
-        # An open context: c a $( ), a arithmetic, b a ${ }. Only c holds comments and here-documents.
-        function push(ty, i) { RN++; CTX[RN] = ty; RD[RN] = 0; RL[RN] = i; RB[RN] = BTEND; BTEND = 0 }
+        # An open context: c a $( ), a arithmetic, b a ${ }. Only c holds comments, cases and here-documents.
+        # RD counts its open ( and CS its open cases, both 0 again when it closes; RQ: a double quote resumes then.
+        function push(ty, i) { RN++; CTX[RN] = ty; RQ[RN] = 0; RL[RN] = i; RB[RN] = BTEND; BTEND = 0 }
         # The here-document delimiter at j, read as bash reads a word: HW, HQ quoted, HB unreadable.
         function delimiter(line, j,   n, c, k, from) {
             HW = ""; HQ = 0; HB = 0; n = length(line)
@@ -105,7 +106,7 @@
         # A $( inside double quotes is code again until its own ), then quoted; a ( in
         # ${ } or a case pattern ) does not count, and one left open is LEXOPEN.
         # decision: t9-reader-follows-bash-or-refuses
-        function lex(   i, line, n, m, j, k, y, c, st, nh, body, cont, ispat, HD, HT, HX, HL, HR, tok, ns, PD, CS, CL, OPL, w, a) {
+        function lex(   i, line, n, m, j, k, y, c, st, nh, body, cont, HD, HT, HX, HL, HR, tok, ns, CL, OPL, w, a) {
             st = 0; ns = 0; LEXOPEN = 0; RN = 0; CTX[0] = "c"; BTEND = 0; nh = 0; body = 0
             for (i = 1; i <= NR; i++) {
                 line = L[i]; n = length(line); m = ""; cont = 0
@@ -137,7 +138,7 @@
                         if (c == "\\" && j < n) { m = m "DD"; j += 2; continue }
                         if (c == "$" && substr(line, j + 1, 1) == "(") {
                             push((substr(line, j + 2, 1) == "(" && isarith(i, j + 2)) ? "a" : "c", i)
-                            ns++; PD[ns] = 0; CS[ns] = 0; OPL[ns] = i
+                            RQ[RN] = 1; ns++; OPL[ns] = i
                             st = 0; m = m "CC"; j += 2; continue
                         }
                         m = m "D"; if (c == "\"") st = 0; j++; continue
@@ -162,30 +163,26 @@
                     }
                     if (c == "$" && substr(line, j + 1, 1) == "(") {
                         push((substr(line, j + 2, 1) == "(" && isarith(i, j + 2)) ? "a" : "c", i)
-                        if (ns) PD[ns]++
                         m = m "CC"; j += 2; continue
                     }
                     if (c == "$" && substr(line, j + 1, 1) == "{") { push("b", i); m = m "CC"; j += 2; continue }
                     if (CTX[RN] == "b") { if (c == "}") RN--; m = m "C"; j++; continue }
                     if (c == "(" && CTX[RN] == "c" && substr(line, j + 1, 1) == "(" && isarith(i, j + 1)) {
-                        push("a", i); if (ns) PD[ns]++
+                        push("a", i)
                         m = m "C"; j++; continue
                     }
-                    if (ns && (cmdpos(line, j) || pe)) {
+                    if (RN && CTX[RN] == "c" && (cmdpos(line, j) || pe)) {
                         w = substr(line, j, 4); a = substr(line, j + 4, 1)
-                        if (w == "case" && (a == "" || a ~ /[ \t]/)) { CS[ns]++; CL[ns "," CS[ns]] = PD[ns] }
-                        else if (w == "esac" && CS[ns] && (a == "" || a ~ /[ \t;&|)]/)) CS[ns]--
-                    }
-                    ispat = 0
-                    if (ns && c == "(") PD[ns]++
-                    else if (ns && c == ")") {
-                        # A command starts straight after a case pattern's ).
-                        if (CS[ns] && CL[ns "," CS[ns]] == PD[ns]) { PATEND = 1; ispat = 1 }
-                        else if (PD[ns]) PD[ns]--
-                        else { ns--; st = 2 }
+                        if (w == "case" && (a == "" || a ~ /[ \t]/)) { CS[RN]++; CL[RN "," CS[RN]] = RD[RN] }
+                        else if (w == "esac" && CS[RN] && (a == "" || a ~ /[ \t;&|)]/)) CS[RN]--
                     }
                     if (c == "(") RD[RN]++
-                    else if (c == ")" && !ispat) { if (RD[RN]) RD[RN]--; else if (RN) RN-- }
+                    else if (c == ")" && RN) {
+                        # A command starts straight after a case pattern's ).
+                        if (CS[RN] && CL[RN "," CS[RN]] == RD[RN]) PATEND = 1
+                        else if (RD[RN]) RD[RN]--
+                        else { if (RQ[RN]) { ns--; st = 2 }; RN-- }
+                    }
                     m = m "C"; j++
                 }
                 M[i] = m

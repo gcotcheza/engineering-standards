@@ -256,6 +256,11 @@ reader_cases() {
     reader_case 148 subshellcmd $'((cat <<EOF) | cat\n'"${PROD}"$'\nEOF\n)' ok
     reader_case 148 docinshift $'x=$(( $(cat <<EOF\n'"${PROD}"$'\nEOF\n) + 1 ))' ok
     reader_case 148 docinbrace $'x=${y:-$(cat <<EOF\n'"${PROD}"$'\nEOF\n)}' ok
+    # A case pattern's ) closes no $( ): the apostrophe in the body must not open a quote over line 5.
+    reader_case 148 docincase $'x=${y:-$(case x in x) cat <<EOF\nit\'s\nEOF\n;; esac)}\n'"${PROD}"$'\nf() {\n  # don\'t\n  true\n}' prod 5
+    reader_case 148 caseparen $'x=${y:-$(case x in x) (true) ;; esac; cat <<EOF)}\nit\'s\nEOF\n'"${GATE}" unread 1 'a here-document whose \$\( \) opens or closes before its body'
+    reader_case 148 quotedthenplain $'echo "$(true)"\nx=$(true)\n'"${GATE}" ok 3
+    reader_case 148 caseended$'x=$(case x in x) ;; esac)\ny=$(true)\n'"${GATE}" ok 3
 
     # 149: only the exact delimiter closes a here-document, and only <<- drops tabs.
     reader_case 149 indented $'cat <<EOF\n  EOF\n'"${PROD}"$'\nEOF' ok
@@ -337,7 +342,8 @@ DC=(docker compose -f "${F}")'
 dc() { "${DC[@]}" "$@"; }'
     reader_case 155 ownchain $'DC=(docker compose -f docker-compose.yml)\ndc() { "${DC[@]}" "$@"; }\ndc build --pull app' prod 3
     reader_case 155 libprefix "${src}"$'\ndc build --pull app' ok 2 '' 'dc() { COMPOSE_FILE=docker-compose.ci.yml docker compose "$@"; }'
-    reader_case 155 libenv "${src}"$'\ndc build --pull app' unread 2 'an env option before its call' 'dc() { env -i docker compose -f docker-compose.ci.yml "$@"; }'
+    reader_case 155 libprefixtwo "${src}"$'\ndc build --pull app' prod 2 '' 'dc() { COMPOSE_FILE=docker-compose.ci.yml:docker-compose.yml docker compose "$@"; }'
+    reader_case 155 libenv"${src}"$'\ndc build --pull app' unread 2 'an env option before its call' 'dc() { env -i docker compose -f docker-compose.ci.yml "$@"; }'
     reader_case 155 libarrword "${src}"$'\ndc build --pull app' unread 2 'an array word among its compose options' 'dc() { docker compose -f docker-compose.ci.yml --profile "${X[@]}" "$@"; }'
     reader_case 155 libunread "${src}"$'\ndc build --pull app' unread 2 '"\$\{E2E_DIR\}/docker-compose.ci.yml" \(under a directory only the environment names\)' \
         'dc() { docker compose -f "${E2E_DIR}/docker-compose.ci.yml" "$@"; }'
@@ -346,6 +352,7 @@ dc() { "${DC[@]}" "$@"; }'
     reader_case 155 libmaybe "${src}"$'\nif [ -n "${X}" ]; then\ndc() { docker compose -f docker-compose.ci.yml "$@"; }\nfi\ndc build --pull app' \
         unread 5 'dc \(more than one file set is possible above this line\)' 'dc() { docker compose -f docker-compose.yml "$@"; }'
     reader_case 155 libopendoc "${src}"$'\ndocker compose build --pull app' unread 2 'COMPOSE_FILE, which .*e2e-env\.sh \(sourced at line 1\) may set' $'cat <<EOF\nCOMPOSE_FILE=x'
+    reader_case 155 libfirstbad $'. ./missing.sh\ndocker compose build --pull app\n'"${src}" unread 2 'COMPOSE_FILE, which .*missing\.sh \(sourced at line 1\) may set' $'cat <<EOF\nCOMPOSE_FILE=x'
     reader_case 155 undefined 'dc build --pull app' unread 1 "${none}"
     reader_case 155 undefinedup 'dc --profile e2e up -d --build' unread 1 "${none}"
     reader_case 155 undefinedfile 'dc -f docker-compose.ci.yml build --pull' unread 1 "${none}"
@@ -375,6 +382,7 @@ dc() { "${DC[@]}" "$@"; }'
 1|# a comment\\\nDEPLOY\\\n_LIB=scripts/vendor
 1|echo a\\\\\nDEPLOY\\\n_LIB=scripts/vendor
 1|DEPLOY\\_LIB=scripts/vendor \\
+1|eval $'x=1\\n'DEPLOY_LIB=scripts/vendor
 0|. "$DEPLOY_LIB/files.sh"
 0|. "${DEPLOY_LIB}"/files.sh \\\n  "$1"
 0|DEPLOY\\_LIB_DIR=x MY_"DEPLOY"_LIB=y
@@ -1742,7 +1750,7 @@ followed 81d 'a DEPLOY_LIB_CLONE write leaves DEPLOY_LIB pinned, so the lib is f
 seam_case e 'true' "${PIN_SRC}"'
 echo "${DEPLOY_LIB_HARNESS}"'
 followed 81e 'a plain read of a seam name is not a write' 5
-seam_case f 'eval DEPLOY\_LIB_HARNESS=deploy-lib-test' "${PIN_SRC}"
+seam_case f 'export DEPLOY\_LIB_HARNESS=deploy-lib-test' "${PIN_SRC}"
 unread 81f 'a seam name written in pieces unjudges the lib line'
 
 # --- 82. a here-string is not a heredoc -> the build below it is still judged --

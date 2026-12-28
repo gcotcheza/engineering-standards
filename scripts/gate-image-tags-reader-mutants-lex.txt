@@ -17,8 +17,14 @@ brace-opens@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@     
 brace-closes@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (CTX[RN] == "b") { if (c == "}") RN--; m = m "C"; j++; continue }@@                    if (CTX[RN] == "b") { m = m "C"; j++; continue }
 brace-holds-no-comment@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (c == "#" && CTX[RN] == "c" && (j == 1 || substr(line, j - 1, 1) ~ /[ \t;&|(]/)) {@@                    if (c == "#" && (j == 1 || substr(line, j - 1, 1) ~ /[ \t;&|(]/)) {
 shift-is-no-doc@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (substr(line, j, 2) == "<<" && CTX[RN] == "c") {@@                    if (substr(line, j, 2) == "<<") {
-paren-closes-context@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    else if (c == ")" && !ispat) { if (RD[RN]) RD[RN]--; else if (RN) RN-- }@@
+paren-closes-context@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                        else { if (RQ[RN]) { ns--; st = 2 }; RN-- }@@                        else if (RQ[RN]) { ns--; st = 2 }
+paren-resumes-quote@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                        else { if (RQ[RN]) { ns--; st = 2 }; RN-- }@@                        else RN--
 paren-depth@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (c == "(") RD[RN]++@@                    if (0) ;
+paren-depth-closes@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                        else if (RD[RN]) RD[RN]--@@
+case-pattern-closes-nothing@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                        if (CS[RN] && CL[RN "," CS[RN]] == RD[RN]) PATEND = 1@@                        if (0) ;
+case-pattern-at-its-depth@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                        if (CS[RN] && CL[RN "," CS[RN]] == RD[RN]) PATEND = 1@@                        if (CS[RN]) PATEND = 1
+case-ends@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                        else if (w == "esac" && CS[RN] && (a == "" || a ~ /[ \t;&|)]/)) CS[RN]--@@
+quote-resumes-per-context@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@        function push(ty, i) { RN++; CTX[RN] = ty; RQ[RN] = 0; RL[RN] = i; RB[RN] = BTEND; BTEND = 0 }@@        function push(ty, i) { RN++; CTX[RN] = ty; RL[RN] = i; RB[RN] = BTEND; BTEND = 0 }
 doc-tabs-only-dash@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 149@@                    tok = line; if (HT[body]) sub(/^\t+/, "", tok)@@                    tok = line; sub(/^\t+/, "", tok)
 doc-dash-drops-tabs@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 149@@                    tok = line; if (HT[body]) sub(/^\t+/, "", tok)@@                    tok = line
 doc-dash-tabs-not-blanks@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 149@@                    tok = line; if (HT[body]) sub(/^\t+/, "", tok)@@                    tok = line; if (HT[body]) sub(/^[ \t]+/, "", tok)

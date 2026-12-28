@@ -1,0 +1,5 @@
+# T5 guard-deletion mutants for gate-image-tags.sh's use of a sourced file read only in part (card 1838), for scripts/guard-mutants.sh.
+# Run from the repo root; the target ends in a newline, so it needs no copy:
+#   MUTANT_CASE=$PWD/scripts/gate-image-tags-mutant-case.sh bash scripts/guard-mutants.sh scripts/gate-image-tags.sh scripts/gate-image-tags-reader-mutants-scan.txt
+partly-read-source@@bash "$MUTANT_CASE" gate-image-tags.sh 155@@            if [ -z "${SRCBAD}" ] && grep -qx asgbad "${ASG}"; then SRCBAD="${use}:${raw}"; fi@@
+partly-read-keeps-first@@bash "$MUTANT_CASE" gate-image-tags.sh 155@@            if [ -z "${SRCBAD}" ] && grep -qx asgbad "${ASG}"; then SRCBAD="${use}:${raw}"; fi@@            if grep -qx asgbad "${ASG}"; then SRCBAD="${use}:${raw}"; fi
