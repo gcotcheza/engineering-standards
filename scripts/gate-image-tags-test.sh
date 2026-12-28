@@ -237,6 +237,7 @@ reader_case() {
             lacks   "case $1: $2 has nothing refused, unjudged or unpulled" "${OUT}" '^(FAIL|NOTE)|unread -f|unjudged calls|^awk'
             [ -z "${5:-}" ] || matches "case $1: $2 is judged at line $5" "${OUT}" "gate runs: .*\\(scripts/e2e\\.sh:$5, [-A-Za-z_]+\\) builds x/app:ci"
             equals  "case $1: $2 exit code" "${RC}" 0 ;;
+        *) fail "case $1: $2 names no verdict this suite knows: [$4]" ;;
     esac
 }
 PROD='docker compose -f docker-compose.yml build --pull app'
@@ -260,7 +261,7 @@ reader_cases() {
     reader_case 148 docincase $'x=${y:-$(case x in x) cat <<EOF\nit\'s\nEOF\n;; esac)}\n'"${PROD}"$'\nf() {\n  # don\'t\n  true\n}' prod 5
     reader_case 148 caseparen $'x=${y:-$(case x in x) (true) ;; esac; cat <<EOF)}\nit\'s\nEOF\n'"${GATE}" unread 1 'a here-document whose \$\( \) opens or closes before its body'
     reader_case 148 quotedthenplain $'echo "$(true)"\nx=$(true)\n'"${GATE}" ok 3
-    reader_case 148 caseended$'x=$(case x in x) ;; esac)\ny=$(true)\n'"${GATE}" ok 3
+    reader_case 148 caseended $'x=$(case x in x) ;; esac)\ny=$(true)\n'"${GATE}" ok 3
 
     # 149: only the exact delimiter closes a here-document, and only <<- drops tabs.
     reader_case 149 indented $'cat <<EOF\n  EOF\n'"${PROD}"$'\nEOF' ok
@@ -343,7 +344,7 @@ dc() { "${DC[@]}" "$@"; }'
     reader_case 155 ownchain $'DC=(docker compose -f docker-compose.yml)\ndc() { "${DC[@]}" "$@"; }\ndc build --pull app' prod 3
     reader_case 155 libprefix "${src}"$'\ndc build --pull app' ok 2 '' 'dc() { COMPOSE_FILE=docker-compose.ci.yml docker compose "$@"; }'
     reader_case 155 libprefixtwo "${src}"$'\ndc build --pull app' prod 2 '' 'dc() { COMPOSE_FILE=docker-compose.ci.yml:docker-compose.yml docker compose "$@"; }'
-    reader_case 155 libenv"${src}"$'\ndc build --pull app' unread 2 'an env option before its call' 'dc() { env -i docker compose -f docker-compose.ci.yml "$@"; }'
+    reader_case 155 libenv "${src}"$'\ndc build --pull app' unread 2 'an env option before its call' 'dc() { env -i docker compose -f docker-compose.ci.yml "$@"; }'
     reader_case 155 libarrword "${src}"$'\ndc build --pull app' unread 2 'an array word among its compose options' 'dc() { docker compose -f docker-compose.ci.yml --profile "${X[@]}" "$@"; }'
     reader_case 155 libunread "${src}"$'\ndc build --pull app' unread 2 '"\$\{E2E_DIR\}/docker-compose.ci.yml" \(under a directory only the environment names\)' \
         'dc() { docker compose -f "${E2E_DIR}/docker-compose.ci.yml" "$@"; }'
