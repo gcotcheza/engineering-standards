@@ -6,7 +6,7 @@
 #   scripts/gate-image-tags-test.sh
 #   GATE_IMAGE_TAGS_SH=/tmp/mutant.sh scripts/gate-image-tags-test.sh   the red proofs
 #   GATE_IMAGE_TAGS_ONLY=pull scripts/gate-image-tags-test.sh            cases 89-106 alone
-#   GATE_IMAGE_TAGS_ONLY=reader scripts/gate-image-tags-test.sh          cases 148-161 alone (or one: =148)
+#   GATE_IMAGE_TAGS_ONLY=reader scripts/gate-image-tags-test.sh          cases 148-162 alone (or one: =148)
 # The root-exec guard pins the own-dir root below only under spelled-out set flags, its name written bare once,
 # and reads the check only while this file never names the Laravel CLI (cases 87/88).
 set -u -o pipefail
@@ -210,7 +210,7 @@ pull_cases() {
     done
 }
 
-# --- 148-161. cards 761, 762, 1254 and 1838: what the line reader reads as bash does, or refuses
+# --- 148-162. cards 761, 762, 1254 and 1838: what the line reader reads as bash does, or refuses
 # $1 case, $2 project, $3 the e2e.sh text, $4 prod|ok|note|unread, $5 the line, $6 the unread reason,
 # $7 the text of a scripts/lib/gate/e2e-env.sh the fixture may source, $8 of a second.sh beside it
 reader_only() { case "${GATE_IMAGE_TAGS_ONLY:-reader}" in reader|"$1") return 0 ;; *) return 1 ;; esac; }
@@ -561,7 +561,7 @@ SPELLINGS
     reader_case 160 sameline "dc() { ${ci}; dc build --pull app" unread 1 'a build through dc, which nothing read above this line defines as a compose call'
     reader_case 160 varnotfn "${own}"$'\n"${compose}" build app' unread 2 'a build through compose, which nothing read above this line defines as a compose call'
     reader_case 160 otherstr $'RUN="npm run"\n$RUN build' ok
-    text='which holds a compose call in a string this reader does not read'
+    text='which holds a compose call in a string this reader does not read \(write the call out, or keep it in an array\)'
     reader_case 160 libstr "${src}"$'\n$RUN build --pull app' unread 2 "a build through RUN, ${text}" 'RUN="docker compose -f docker-compose.yml"'
     reader_case 160 defaultstr '${RUN:-docker compose} -f docker-compose.yml build app' unread 1 "a build through RUN, ${text}"
     reader_case 160 defaultquoted '"${RUN:-docker-compose}" build app' unread 1 "a build through RUN, ${text}"
@@ -570,6 +570,103 @@ SPELLINGS
     reader_case 160 bracestr $'DC="docker compose"\n${DC} -f docker-compose.ci.yml build --pull app' ok 2
     reader_case 160 bracestrprod $'DC="docker compose"\n${DC} -f docker-compose.yml build --pull app' prod 2
     reader_case 160 bracearr $'DC=(docker compose -f docker-compose.yml)\n${DC[@]} build --pull app' prod 2
+
+    # 162: card 762 round 3. A name[ bash may read as a plain word is refused when it holds what a word reads differently.
+    local subu='a name\[ that bash may read as a plain word, holding text a plain word reads differently'
+    local doc="${nl}it's${nl}EOF${nl}" dcdef="dc() { ${prod}${nl}"
+    while IFS=: read -r name pre want; do
+        if [ "${want}" = prod ]; then n=5; else n=2; fi
+        reader_case 162 "word${name}" "${dcdef}${pre}a[ <<EOF ]${doc}${call}${nl}# don't" "${want}" "${n}" "${subu}"
+    done <<'WORDS'
+escparen:echo \) :unread
+subsparen:echo $(date) :unread
+kwarg:echo then :unread
+braceglued:echo {:prod
+braceword:echo x{ :unread
+escbrace:echo \{ :unread
+escsemi:echo x\;:prod
+escpipe:echo x\|:prod
+escamp:echo x\&:prod
+escopen:echo x\(:prod
+escsemiasg:echo x\; b=1 :unread
+fnparen:echo f\(\) :unread
+timep:echo time -p :unread
+WORDS
+    reader_case 162 wordcontline "${dcdef}echo \\${nl}  a[ <<EOF ]${doc}${call}${nl}# don't" unread 3 "${subu}"
+    reader_case 162 worddirect "echo \$(date) a[ <<EOF ]${doc}${PROD}${nl}# don't" unread 1 "${subu}"
+    reader_case 162 wordcomment "${dcdef}echo \\) a[ # it's${nl}${call}${nl}# don't ]" unread 2 "${subu}"
+    reader_case 162 wordplain "echo \\) a[1] x[2]${nl}${GATE}" ok 2
+    while IFS='|' read -r name stext; do
+        reader_case 162 "subs${name}" "${stext}${nl}${GATE}" ok 2
+    done <<'SUBSCRIPTS'
+fnarm|f() { case $1 in x) a[1<<2]=x;; esac; }
+armlines|case $1 in x) a[1<<2]=x;; y) b[1<<2]=y;; esac
+group|{ a[1<<2]=x; }
+subshell|(a[1<<2]=x)
+andand|true && a[1<<2]=x
+then|if true; then a[1<<2]=x; fi
+arith|x=$(( b + a[1<<2] ))
+SUBSCRIPTS
+
+    # 162: $$ is one word, so a quote, ( or [ after it opens nothing of its own.
+    reader_case 162 pidquote "${dcdef}echo \$\$'\\'${nl}${call}${nl}# don't" prod 3
+    reader_case 162 pidparen "x=\"\$\$(\"${nl}${PROD}${nl}# don't" prod 2
+    reader_case 162 pidbracket "echo \$\$[ <<EOF ]${doc}${PROD}${nl}# don't" prod 4
+
+    # 162: an array made by readonly, declare -a or local -a, or in a one-line function, is read as the array.
+    reader_case 162 readonlyarr "readonly DC=(docker compose -f docker-compose.ci.yml)${nl}\"\${DC[@]}\" build --pull app" ok 2
+    reader_case 162 readonlyarrprod "readonly DC=(docker compose -f docker-compose.yml)${nl}\"\${DC[@]}\" build --pull app" prod 2
+    reader_case 162 declarearr "declare -a DC=(docker compose -f docker-compose.ci.yml)${nl}\"\${DC[@]}\" build --pull app" ok 2
+    reader_case 162 localarr "main() {${nl}  local -a dc=(docker compose -f docker-compose.ci.yml)${nl}  \"\${dc[@]}\" build --pull app${nl}}${nl}main" ok 3
+    reader_case 162 localarrprod "main() {${nl}  local -a dc=(docker compose -f docker-compose.yml)${nl}  \"\${dc[@]}\" build --pull app${nl}}${nl}main" prod 3
+    local onefn='x_compose() { E2E_COMPOSE=(docker compose -p "$1" -f docker-compose.ci.yml); }'
+    local use="x_compose \"\$P\"${nl}\"\${E2E_COMPOSE[@]}\" build --pull app"
+    reader_case 162 onelinefn "${onefn}${nl}${use}" ok 3
+    reader_case 162 onelinefnprod "${onefn/.ci/}${nl}${use}" prod 3
+    reader_case 162 libonelinefn "${src}${nl}${use}" ok 3 '' "${onefn}"
+    reader_case 162 libonelinefnprod "${src}${nl}${use}" prod 3 '' "${onefn/.ci/}"
+
+    # 162: a copy of a list this file fills, NAME=("${OTHER[@]}"), holds that list's file set; a whole copy of one only
+    # a sourced file fills is not read, and says so (lane command not judged); one with words added is refused.
+    local copy="COMPOSE=(\"\${E2E_COMPOSE[@]}\")${nl}\"\${COMPOSE[@]}\" build --pull app"
+    local multifn="x_compose() {${nl}  E2E_COMPOSE=(docker compose -p \"\$1\" -f \"\$3/docker-compose.ci.yml\")${nl}}"
+    local lane='lane command not judged: scripts/e2e\.sh:4 \(COMPOSE copies E2E_COMPOSE, which a sourced file fills\)'
+    local nodef='a build through COMPOSE, which nothing read above this line defines as a compose call'
+    local orbit="${src}${nl}if [ -n \"\$L\" ]; then${nl}  x_compose \"\$P\" \"\$R\" \"\$C\"${nl}  COMPOSE=(\"\${E2E_COMPOSE[@]}\")${nl}else${nl}  COMPOSE=(docker compose -p e2e -f docker-compose.ci.yml)${nl}fi${nl}\"\${COMPOSE[@]}\" build --pull app"
+    reader_case 162 owncopy "DC=(docker compose -f docker-compose.yml)${nl}COMPOSE=(\"\${DC[@]}\")${nl}\"\${COMPOSE[@]}\" build --pull app" prod 3
+    reader_case 162 owncopyok "DC=(docker compose -f docker-compose.ci.yml)${nl}COMPOSE=(\"\${DC[@]}\")${nl}\"\${COMPOSE[@]}\" build --pull app" ok 3
+    reader_case 162 owncopysplit "DC=(docker compose -f docker-compose.yml)${nl}if [ -n \"\$L\" ]; then${nl}  COMPOSE=(\"\${DC[@]}\")${nl}else${nl}  COMPOSE=(docker compose -f docker-compose.ci.yml)${nl}fi${nl}\"\${COMPOSE[@]}\" build --pull app" \
+        unread 7 'COMPOSE \(more than one file set is possible above this line\)'
+    reader_case 162 orbitshape "${orbit}" ok 8 '' "${multifn}"
+    ! reader_only 162 || matches 'case 162: orbitshape says its lane copy is not judged' "${OUT}" "^  ${lane}\$"
+    reader_case 162 orbitshapeprod "${orbit/-p e2e -f docker-compose.ci.yml/-p e2e -f docker-compose.yml}" prod 8 '' "${multifn}"
+    reader_case 162 libcopy "${src}${nl}x_compose \"\$P\" \"\$R\" \"\$C\"${nl}${copy}" unread 4 "${nodef}" "${multifn}"
+    ! reader_only 162 || matches 'case 162: libcopy says its copy is not judged' "${OUT}" "^  ${lane/:4/:3}\$"
+    reader_case 162 libcopyone "${src}${nl}x_compose \"\$P\"${nl}${copy}" unread 4 "${nodef}" "${onefn}"
+    reader_case 162 libcopywords "${src}${nl}x_compose \"\$P\"${nl}COMPOSE=(\"\${E2E_COMPOSE[@]}\" --profile x)${nl}\"\${COMPOSE[@]}\" build --pull app" \
+        unread 4 'COMPOSE \(a copy of E2E_COMPOSE with words added, which this file does not fill\)' "${onefn}"
+
+    # 162: a defined function named like a helper is no compose call unless it is called with a build written out.
+    reader_case 162 multiinscript "${multifn}${nl}x_compose \"\$P\" \"\$R\" \"\$C\"${nl}\"\${E2E_COMPOSE[@]}\" build --pull app" ok 5
+    reader_case 162 multiinscriptprod "${multifn/.ci/}${nl}x_compose \"\$P\" \"\$R\" \"\$C\"${nl}\"\${E2E_COMPOSE[@]}\" build --pull app" prod 5
+    reader_case 162 libmultifn "${src}${nl}x_compose \"\$P\" \"\$R\" \"\$C\"${nl}\"\${E2E_COMPOSE[@]}\" build --pull app" ok 3 '' "${multifn}"
+    reader_case 162 checkfn "check_compose() { grep -q services \"\$1\"; }${nl}check_compose \"\$FILE\"${nl}${GATE}" ok 3
+    reader_case 162 checkfnbuild "check_compose() { grep -q services \"\$1\"; }${nl}check_compose build" unread 2 \
+        'a build through check_compose, which nothing read above this line defines as a compose call'
+
+    # 162: a quote inside a ${ } inside double quotes is that ${ }'s own.
+    local qin="q=\"it's\"${nl}esc=\"\${q//\"'\"/}\""
+    reader_case 162 quoteinbrace "${qin}${nl}${GATE}" ok 3
+    reader_case 162 quoteinbraceprod "${qin}${nl}${PROD}" prod 3
+    reader_case 162 quoteinbracedc "${dcdef}esc=\"\${q//\"'\"/}\"${nl}${call}${nl}# don't" prod 3
+
+    # 162: only the delimiter then a ) can close a here-document's $( ), not a ) later in the line.
+    reader_case 162 sqldoc "out=\"\$(cat <<SQL${nl}SQLITE_MODE=max(1)${nl}select 1;${nl}SQL${nl})\"${nl}${GATE}" ok 6
+    reader_case 162 sqldocspace "x=\$(cat <<EOF${nl}EOF )${nl}${PROD}${nl}EOF${nl})" unread 2 'a here-document its \$\( \) may close, which bash versions read differently'
+
+    # 162: a string that holds a command is refused only where it is run as one.
+    reader_case 162 heldstr "f() {${nl}  local want='docker run --rm -e X \"\$CI_APP_IMAGE\" true'${nl}  [ \"\$1\" = \"\$want\" ]${nl}}${nl}live_reason=\"docker did not answer in 5s\"${nl}echo \"\$live_reason\"${nl}${GATE}" ok 7
+    reader_case 162 runstr "DC=\"docker compose -f docker-compose.ci.yml\"${nl}\$DC build --pull app" unread 2 "a build through DC, ${text}"
 
     # 161: an awk that dies part way has examined only part, so nothing passes on it.
     reader_only 161 || return 0
@@ -598,8 +695,8 @@ finish() {
 }
 # GATE_IMAGE_TAGS_ONLY=pull runs cases 89-106 alone, so a mutant table of them fits one call.
 [ "${GATE_IMAGE_TAGS_ONLY:-}" != pull ] || { pull_cases; finish; }
-# reader runs cases 148-161 alone, and one of those numbers that case alone.
-case "${GATE_IMAGE_TAGS_ONLY:-}" in reader|14[89]|15[0-9]|16[01]) reader_cases; order_cases; finish ;; esac
+# reader runs cases 148-162 alone, and one of those numbers that case alone.
+case "${GATE_IMAGE_TAGS_ONLY:-}" in reader|14[89]|15[0-9]|16[0-2]) reader_cases; order_cases; finish ;; esac
 
 # --- 1. one tag built by the gate and run in production -> FAIL ----------------
 service shared docker-compose.e2e.yml 'demo/app:latest' build

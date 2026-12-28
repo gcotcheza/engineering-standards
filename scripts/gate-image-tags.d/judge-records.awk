@@ -116,6 +116,10 @@
         mlist = mlist (mlist ? "; " : "") sprintf("%s:%d", $2, $3)
         next
     }
+    $1 == "lanecopy" {
+        lclist = lclist (lclist ? "; " : "") sprintf("%s:%d (%s copies %s, which a sourced file fills)", $2, $3, $4, $5)
+        next
+    }
     $1 == "setbad" {
         nsetbad++
         sblist = sblist (sblist ? "; " : "") sprintf("%s in %s:%d", $4, $2, $3)
@@ -166,6 +170,7 @@
         }
         printf "  gate runs:        %s\n", (runsline ? runsline : "none read beside this root")
         if (nsetbad) printf "  unread -f values: %s\n", sblist
+        if (lclist) printf "  lane command not judged: %s\n", lclist
         # A line naming docker compose that yielded no call — an eval, a wrapper
         # this reader cannot follow, or plain help text. Printed, never counted.
         if (nment)

@@ -3,21 +3,28 @@
 ## 2026-12-28 — gate-image-tags reads here-documents, shifts, backticks and sourced compose helpers as bash does, or refuses (the standard and the deploy lib are unchanged; VERSION is not bumped)
 **Cards 761, 762 (1117 folded in), 1254 and 1838.** A gate script could hold a build of the production tag that
 the check never saw, because it misread the text around it. It now reads these shapes the way bash does:
-`<<` inside arithmetic, `${ }`, `$[ ]` or an array subscript `a[ ]` is a shift and not a here-document (148,
-158); a case pattern's `)` closes no `$( )`, also after `if`, `while`, `until`, `!`, `time` and `coproc` (148,
+`<<` inside arithmetic, `${ }`, `$[ ]` or an array subscript `a[ ]` bash surely reads is a shift and not a
+here-document (148, 158, 162); a case pattern's `)` closes no `$( )`, also after `if`, `while`, `until`, `!`, `time` and `coproc` (148,
 157); a here-document ends at its closing line once bash has joined body lines ending in a backslash (149, 158);
 its delimiter may be any shell word, and several on one line are read in order (150); `\'` inside `$'…'` ends
-nothing (152); and a command in backticks is read as one in `$( )` is (153). A compose helper such as `dc` is read
+nothing (152); `$$` is one word, and a quote inside a double-quoted `${ }` is that `${ }`'s own (162); and a command in backticks is read as one in `$( )` is (153). A compose helper such as `dc` is read
 from the file the gate sources, so its files and its missing `--pull` are now seen, also when it is defined below
-the function that calls it (155, 159). What it cannot follow is refused at that line, with the reason:
+the function that calls it (155, 159). An array made by `readonly`, `declare -a` or `local -a`, or in a one-line
+function, is read as that array, and a copy `X=("${Y[@]}")` of a list the same file fills holds its files (162).
+A whole copy of a list only a sourced file fills is not judged, and the check prints `lane command not judged`
+with its line (162). What it cannot follow is refused at that line, with the reason:
 - a here-document, `$( )`, `${ }`, `$[ ]` or `a[ ]` never closed (151, 158);
+- an `a[ ]` bash may read as a plain word, holding `<<`, a comment, `(` or `)`, or running past its line (162);
 - a quote never closed (158);
 - a backtick it cannot follow, or one in a here-document that names a compose call or helper (154, 158);
 - a sourced file it reads only in part, before a call that may build (159);
 - a helper whose files depend on run order: set by the call's prefix, by two files, or defined twice or after
   `&&`/`||` (159);
-- a build through a compose-like name that nothing above it defines, however it is quoted or spelled (155, 160);
-- a build through a compose call held in a string (160).
+- a build written out through a compose-like name that nothing read above it defines, however it is quoted or
+  spelled (155, 160, 162);
+- a build through a compose call held in a string, run as a command; the message says to write the call out or
+  keep it in an array (160, 162);
+- a copy with words added of a list only a sourced file fills (162).
 
 An app whose gate does one of these goes red until it is written plainly. An awk that stops part way now makes
 the check exit 2 instead of passing (161). A deploy lib setting whose name is written in pieces, such as
