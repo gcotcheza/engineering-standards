@@ -697,7 +697,7 @@ sha() { printf '%s' "${1//@/}" | sha256sum | cut -c1-64; } # the line as written
 R='git commit --no-@verify -m x'
 H="$(sha "${R}")"
 repo="$(fixture scripts/a.sh 'true' "${R}")"
-LF='--no-verify (or a prefix of it)'
+LF='--no-@verify (or a prefix of it)'; LF="${LF//@/}"
 line_skip 'a line skip is applied and printed with its hash, count and rule names' 0 "${repo}" \
     "hook-bypass-scan: skipped scripts/a.sh:2 sha256 ${H} (1 finding statement(s) hash to it): ${LF}"$'\n' '' "scripts/a.sh:${H}"
 line_skip 'a line skip is printed on every run' 0 "${repo}" "skipped scripts/a.sh:2 sha256 ${H}" '' "scripts/a.sh:${H}"
