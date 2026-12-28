@@ -11,7 +11,7 @@
 #   4) scripts/version-text-pair.sh and its own test — VERSION and
 #      ENGINEERING-STANDARDS.md move together, or neither moves — then
 #      scripts/deploy-lib-version.sh and its test (a lib change raises the lib's
-#      VERSION), W7's decisions-check.sh on this tree, the W4 closing-line test,
+#      VERSION), scripts/lib/deploy/dump-test.sh, W7's decisions-check.sh on this tree, the W4 closing-line test,
 #      scripts/bash-dashdash-scan.sh (bash names a script after --) on this tree and its test, and
 #      S1's scripts/hook-bypass-scan.sh on this tree and its own test
 #   5) scripts/guard-mutants-test.sh and mutant-sane-test.sh, the T5 mutant tools' own tests
@@ -156,6 +156,7 @@ step_4() {
     "${REPO_ROOT}/scripts/version-text-pair-test.sh" || fail_step 4
     DEPLOY_LIB_VERSION_GIT="${GIT}" "${REPO_ROOT}/scripts/deploy-lib-version.sh" "${REPO_ROOT}" || fail_step 4
     "${REPO_ROOT}/scripts/deploy-lib-version-test.sh" || fail_step 4
+    bash -- "${REPO_ROOT}/scripts/lib/deploy/dump-test.sh" || fail_step 4
     DECISIONS_GIT="${GIT}" bash -- "${REPO_ROOT}/scripts/decisions-check.sh" "${REPO_ROOT}" || fail_step 4
     bash -- "${REPO_ROOT}/scripts/w4-closing-line-test.sh" || fail_step 4
     bash -- "${REPO_ROOT}/scripts/bash-dashdash-scan.sh" "${REPO_ROOT}" || fail_step 4
