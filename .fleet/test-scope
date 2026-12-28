@@ -1,0 +1,4 @@
+# Docs-only paths owe no gate run; every path not named here stays in full scope.
+# decision: test-scope-names-two-prose-files
+docs CHANGELOG.md
+docs ROLLOUT.md
