@@ -176,7 +176,7 @@ section_skippable() {
     : >"${CASE}/m1"; paths='compose.yaml m*'; ask true
     contains 'skippable: a path is not expanded against the current directory' "$(tail -n 1 "${CASE}/git-argv")" '-- m*'
     for paths in 'database/migrations composer.lock' composer.yml my-compose.yml docker-compose.yml.bak docker-compose.yml/x compose-files/x.yml; do
-        fresh no-compose; MODE=image; ask true; must_dump "no compose file in [${paths}]" 'no compose file was named'
+        fresh no-compose; ask true; must_dump "no compose file in [${paths}]" 'no compose file was named'
         rm -r "${CASE}"
     done
     for paths in compose.yaml compose.prod.yml docker-compose.yml docker-compose.prod.yaml deploy/compose.yml; do

@@ -5,8 +5,8 @@
 Reflection, MoneyWise (Postgres), KidsQuest and Quizpot (MySQL). `scripts/lib/deploy/dump.sh` gives them
 `deploy_dump_skippable`, which exits 0 only when the merge touches none of the named paths, has every one of them,
 and the app's own status command (external, 60 seconds) says nothing is pending, and `deploy_dump`, which dumps,
-checks the dump, gives it its final name and then prunes. The named paths must include a compose file, so a merge
-that changes the database image is never skipped. The call is
+checks the dump, gives it its final name and then prunes. The named paths must include a compose file, and a
+merge that changes a named one is never skipped; the app names the ones production starts from. The call is
 `deploy_dump_skippable … || deploy_dump … || exit 1`, so a doubt or a missing function never skips the dump. The
 exec is `exec -T` or `exec -i`, never `-t`. Killing the job's shell does not stop a running dump, and a MySQL
 routine created by another user makes it refuse. `deploy_dump_carry` prints every function a job that is its own

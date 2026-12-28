@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-27 sha256:4a494a78a4888d5eed828bfece46bb0531650230cfd59fe3a03149c6b9d51de4
+# fleet-deploy-lib 2026-12-27 sha256:736778041f22d180b077213c938da5309484b20c32cda2c09a1fed5cafccd57a
 # shellcheck shell=bash
 # Dumps an app's database before a deploy lands new code. decision: dump-before-the-code-lands
 # A deploy job that is its own bash carries all of it: put the output of deploy_dump_carry in the job's text.
@@ -10,7 +10,7 @@ deploy_dump_carry() {
 }
 
 # deploy_dump_skippable "<git words>" <before> <merge> "<paths>" <status command…> || deploy_dump … || exit 1
-# It is 0 only when a skip is proved, 1 for every doubt. The paths include every compose file production starts from; the status command is external, not a shell function.
+# It is 0 only when a skip is proved, 1 for every doubt. The paths include production's compose files; the status command is external.
 deploy_dump_skippable() {
     # shellcheck disable=SC2034 # n and on are deploy_git_bounded's: assigning to a readonly one drops the caller's whole line
     local IFS=$' \t\n' before=${2-} merge=${3-} git=() paths=() path n o e wo we rc DEPLOY_GIT_OUT DEPLOY_GIT_ERR DEPLOY_GIT_STDERR || { printf 'database dump needed: a variable name this check uses is readonly in the caller\n'; return 1; }
