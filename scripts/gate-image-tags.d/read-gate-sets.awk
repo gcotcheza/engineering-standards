@@ -364,7 +364,7 @@
         function mixed(nm,   z, f, n) {
             for (z = 1; z <= nasg; z++) {
                 if (AN[z] != nm || AE[z] == 2 || own(z)) continue
-                if (n && (WSRC == 2 || AF[z] != f)) return 1
+                if (n && (AF[z] != f || (WSRC == 2 && nm != "COMPOSE_FILE"))) return 1
                 f = AF[z]; n = 1
             }
             return 0
@@ -496,7 +496,7 @@
             return (z < 1 || T[z] ~ ("^([;()&|{}<>]|" CMDKW ")$"))
         }
         # Every definition of a function, or of an array that holds a compose call; DR says calls() read it.
-        function defs(   i, k, cnt, nm, last) {
+        function defs(   i, k, cnt, nm) {
             for (i = 1; i <= NR; i = LE[i] + 1) {
                 cnt = tokenize(LS[i], LM[i])
                 for (k = 1; k <= cnt; k++) {
@@ -787,7 +787,10 @@
                     }
                     passes = (subc ~ /\$[@*]/)
                     if (subc == "" || passes) subc = "-"
-                    else if (subc ~ /^(build|up|run|create)$/) FNREAD[fnname(i)]
+                    else if (subc ~ /^(build|up|run|create)$/) {
+                        FNREAD[fnname(i)]
+                        if (emit != "assign") defread(fnname(i), i)
+                    }
                     # decision: deploy-builds-pull-their-base
                     if (subc == "build") pullnote(p + 1, cnt)
                     else if (subc ~ /^(up|run|create)$/ && upbuilds(p + 1, cnt, subc == "run")) out(sprintf("nopull\t%s\t%d\tupbuild\n", script, CURLN), 0)

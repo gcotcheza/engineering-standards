@@ -411,6 +411,7 @@ order_cases() {
     local call='dc build --pull app' split='dc \(more than one file set is possible above this line\)'
     local two='takes more than one value above this line\)'
     local part='scripts/lib/gate/e2e-env\.sh, sourced here, which this reader can read only in part, before a call that may build'
+    local own='compose() { docker compose -f docker-compose.ci.yml build --pull "$1"; }'
     local tick='a call in backticks inside a here-document, which this reader does not read'
     local lib="E2E_FILE=docker-compose.ci.yml${nl}dc() { docker compose -f \"\${E2E_FILE}\" \"\$@\"; }"
 
@@ -432,7 +433,7 @@ coproc|coproc|
 fn|f()|
 KEYWORDS
     reader_case 157 kwquoted "x=\"\$(if case a in a) true ;; esac; then ${PROD}; fi)\"" prod 1
-    reader_case 157 kwglued$'x=$(docase x)\n'"${GATE}" ok 2
+    reader_case 157 kwglued $'x=$(docase x)\n'"${GATE}" ok 2
 
     # 158: other shifts, lines a \ joins in a here-document, its backticks, and a quote left open.
     reader_case 158 dollarbracket $'x=$[1<<2]\n'"${GATE}" ok 2
@@ -496,6 +497,9 @@ KEYWORDS
     reader_case 159 lowerdef "main() { ${call}; }${nl}dc() { ${ci}${nl}main" ok 1
     reader_case 159 lowerdeflines "main() {${nl}  ${call}${nl}}${nl}dc() { ${prod}${nl}main" prod 2
     reader_case 159 lowerbuild "main() { compose build; }${nl}compose() { docker compose -f docker-compose.ci.yml build --pull \"\$1\"; }${nl}main" ok 2
+    reader_case 159 fnreadtwo "if true; then${nl}${own}${nl}else${nl}${own}${nl}fi${nl}compose build" ok 2
+    reader_case 159 libbuilds "${src}${nl}dc() { ${ci}${nl}${call}" unread 3 "${split}" "dc() { ${PROD}; }"
+    reader_case 159 arraycf "${src}${nl}export COMPOSE_FILE=docker-compose.yml${nl}export COMPOSE_FILE=docker-compose.ci.yml${nl}\"\${DC[@]}\" build --pull app" ok 4 '' 'DC=(docker compose)'
 
     # 160: a build through a helper nothing read defines is refused, however it is spelled.
     while IFS='|' read -r name text; do
