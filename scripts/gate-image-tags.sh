@@ -86,6 +86,12 @@ fi
 RECORDS="$(mktemp)"
 trap 'rm -f "${RECORDS}"' EXIT
 
+# An awk that stops part way has read less than the file holds, so what it printed is not a verdict.
+awk_died() {
+    printf 'gate-image-tags: awk stopped before the end of %s — part of it was not examined, so this is refused, not passed (C9)\n' "$1" >&2
+    exit 2
+}
+
 # img|unres, side, file, line, tag, built, inherited — one record per `image:`.
 read_images() {
     awk -v side="$2" -v file="$3" -v dir="$4" -v cands="$5" -f /srv/engineering-standards/scripts/gate-image-tags.d/read-images.awk "$1"
@@ -124,7 +130,7 @@ CANDS_PROD=''
 CANDS_GATE=''
 NAMES=()
 for i in "${!FILES[@]}"; do
-    n="$(awk -f /srv/engineering-standards/scripts/gate-image-tags.d/compose-name.awk "${FILES[${i}]}")"
+    n="$(awk -f /srv/engineering-standards/scripts/gate-image-tags.d/compose-name.awk "${FILES[${i}]}")" || awk_died "${FILES[${i}]}"
     NAMES+=("${n}")
     [ -n "${n}" ] || continue
     if [ "${SIDES[${i}]}" = gate ]; then CANDS_GATE="${CANDS_GATE}${n}${TAB}"
@@ -136,7 +142,8 @@ CANDS_PROD="${CANDS_PROD}${BASE}"
 for i in "${!FILES[@]}"; do
     cands="${CANDS_PROD}"
     [ "${SIDES[${i}]}" != gate ] || cands="${CANDS_GATE}"
-    read_images "${FILES[${i}]}" "${SIDES[${i}]}" "${FILES[${i}]#"${ROOT}"/}" "${BASE}" "${cands}" >>"${RECORDS}"
+    read_images "${FILES[${i}]}" "${SIDES[${i}]}" "${FILES[${i}]#"${ROOT}"/}" "${BASE}" "${cands}" >>"${RECORDS}" ||
+        awk_died "${FILES[${i}]}"
     printf 'fname\t%s\t%s\t%s\n' "${FILES[${i}]#"${ROOT}"/}" "${SIDES[${i}]}" "${NAMES[${i}]}" >>"${RECORDS}"
 done
 
@@ -176,7 +183,10 @@ BLOCK
 )"
 
 deploy_lib_reads_only() { # $1 file, $2 1 when it is the helper: its first code is the pin block
-    BLOCK="${DEPLOY_LIB_PIN_BLOCK}" awk -v helper="$2" -f /srv/engineering-standards/scripts/gate-image-tags.d/deploy-lib-reads-only.awk "$1"
+    local rc=0
+    BLOCK="${DEPLOY_LIB_PIN_BLOCK}" awk -v helper="$2" -f /srv/engineering-standards/scripts/gate-image-tags.d/deploy-lib-reads-only.awk "$1" || rc=$?
+    [ "${rc}" -le 1 ] || awk_died "$1"
+    return "${rc}"
 }
 
 resolve_sourced() {
@@ -218,8 +228,9 @@ trap 'rm -f "${RECORDS}" "${PRE}" "${ASG}"' EXIT
 # readable, leaves that script's bare calls unjudged.
 SRCDEPTH=4
 scan_sources() {
-    local g="$1" att="$2" depth="$3" dir ln pin raw sp use
+    local g="$1" att="$2" depth="$3" dir ln pin raw sources sp use
     dir="$(dirname -- "${g}")"
+    sources="$(awk -f /srv/engineering-standards/scripts/gate-image-tags.d/source-lines.awk "${g}")" || awk_died "${g}"
     if [ "${g}" = "${ROOT}/${DEPLOY_LIB_HELPER}" ] && deploy_lib_reads_only "${g}" 1; then
         DL_HELPER=1
     elif ! deploy_lib_reads_only "${g}" 0; then
@@ -235,15 +246,14 @@ scan_sources() {
         pin="${DL_HELPER}"
         [ -z "${DL_TAINT}" ] || pin=''
         if sp="$(resolve_sourced "${raw}" "${dir}" "${pin}")"; then
-            read_gate_sets "${sp}" "${sp#"${ROOT}"/}" '' '' "${ROOT}" '' '' assign >"${ASG}"
-            awk -F'\t' -v ln="${use}" -f /srv/engineering-standards/scripts/gate-image-tags.d/tag-sourced-assignments.awk "${ASG}" >>"${PRE}"
-            # A sourced file read only in part may set COMPOSE_FILE where the reader lost it.
-            if [ -z "${SRCBAD}" ] && grep -qx asgbad "${ASG}"; then SRCBAD="${use}:${raw}"; fi
+            read_gate_sets "${sp}" "${sp#"${ROOT}"/}" '' '' "${ROOT}" '' '' assign >"${ASG}" || awk_died "${sp}"
+            awk -F'\t' -v ln="${use}" -v src="${sp#"${ROOT}"/}" -f /srv/engineering-standards/scripts/gate-image-tags.d/tag-sourced-assignments.awk "${ASG}" >>"${PRE}" ||
+                awk_died "${sp}"
             scan_sources "${sp}" "${use}" "$((depth + 1))"
         elif [ -z "${SRCBAD}" ]; then
             SRCBAD="${use}:${raw}"
         fi
-    done < <(awk -f /srv/engineering-standards/scripts/gate-image-tags.d/source-lines.awk "${g}")
+    done <<<"${sources}"
 }
 
 # The gate entry points T1 and T6 name. A gate that lives under another name is
@@ -262,7 +272,7 @@ for s in check ci e2e gate; do
         scan_sources "${g}" '' 0
     fi
     read_gate_sets "${g}" "scripts/${s}.sh" "${KNOWN}" "${DEFSET}" "${ROOT}" \
-        "${PRE}" "${SRCBAD}" '' >>"${RECORDS}"
+        "${PRE}" "${SRCBAD}" '' >>"${RECORDS}" || awk_died "${g}"
 done
 
 ODD_LIST='|'

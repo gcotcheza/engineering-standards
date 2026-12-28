@@ -1,11 +1,22 @@
 
         function pad(c, n,   s, i) { s = ""; for (i = 0; i < n; i++) s = s c; return s }
-        # Whether a word at j stands where a command starts: after ; & | ( { or then/do/else/elif.
-        function cmdpos(s, j,   p, w) {
+        # A word without its quotes and backslashes.
+        function bare(t) { gsub("[\"" q "\\\\]", "", t); return t }
+        # Whether a word at j stands where a command starts: after ; & | ( { f() or a CMDKW keyword.
+        function cmdpos(s, j,   p) {
             p = substr(s, 1, j - 1); sub(/[ \t]+$/, "", p)
             if (p == "" || p ~ /[;&|({]$/) return 1
-            w = p; sub(/.*[^A-Za-z]/, "", w)
-            return (w ~ /^(then|do|else|elif)$/ && (w == p || substr(p, length(p) - length(w), 1) ~ /[ \t;&|(]/))
+            if (p ~ /[A-Za-z0-9_-][ \t]*\([ \t]*\)$/) return 1
+            sub(/time[ \t]+-p$/, "time", p)
+            return (substr(s, j - 1, 1) ~ /[ \t]/ && p ~ ("(^|[ \t;&|(])" CMDKW "$"))
+        }
+        # Whether the [ at j opens an array subscript, as bash reads one: name[ where an assignment may stand.
+        function subscript(s, j,   p) {
+            p = substr(s, 1, j - 1)
+            if (!match(p, /[A-Za-z_][A-Za-z0-9_]*$/)) return 0
+            p = substr(p, 1, RSTART - 1)
+            while (match(p, /[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=[^ \t;&|(){}<>]*[ \t]+$/)) p = substr(p, 1, RSTART - 1)
+            return (p ~ /\)[ \t]+$/ || cmdpos(p, length(p) + 1))
         }
         # A shape the reader cannot follow: the script is refused at that line, not passed.
         function unread(ln, why) { if (!((ln, why) in LXS)) { LXS[ln, why]; nlx++; LXL[nlx] = ln; LXW[nlx] = why } }
@@ -61,8 +72,9 @@
             for (z = i + 1; z < e; z++) L[z] = unescape(L[z], dq)
             return 1
         }
-        # An open context: c a $( ), a arithmetic, b a ${ }. Only c holds comments, cases and here-documents.
-        # RD counts its open ( and CS its open cases, both 0 again when it closes; RQ: a double quote resumes then.
+        # An open context: c a $( ), a arithmetic, b a ${ }, s a $[ ] or name[ ]. Only c holds comments, cases
+        # and here-documents. RD counts its open ( or [ and CS its open cases, both 0 again when it closes;
+        # RQ is the line of the double quote that resumes then.
         function push(ty, i) { RN++; CTX[RN] = ty; RQ[RN] = 0; RL[RN] = i; RB[RN] = BTEND; BTEND = 0 }
         # The here-document delimiter at j, read as bash reads a word: HW, HQ quoted, HB unreadable.
         function delimiter(line, j,   n, c, k, from) {
@@ -90,7 +102,7 @@
             if (j == from) HB = 1
             return j
         }
-        # An unquoted here-document runs the backticks in its body; one that names a compose call is not read.
+        # An unquoted here-document runs the backticks in its body; their text is kept for tickcalls().
         function bodyticks(s, i,   j, n, c, seg) {
             seg = ""; n = length(s)
             for (j = 1; j <= n; j++) {
@@ -99,18 +111,32 @@
                 if (c == "`") { HTICK = !HTICK; seg = seg " "; continue }
                 if (HTICK) seg = seg c
             }
-            if (seg ~ /docker|compose|COMPOSE_FILE|(^|[^A-Za-z0-9_])dc[ \t]/)
-                unread(i, "a call in backticks inside a here-document, which this reader does not read")
+            if (seg ~ /[^ \t]/) { nseg++; SEGT[nseg] = seg; SEGL[nseg] = i }
+        }
+        function names(seg, nm) { return (seg ~ ("(^|[^A-Za-z0-9_-])" nm "[^A-Za-z0-9_-]")) }
+        # Backticks in a here-document that name a compose call, or a helper of one, are not read.
+        function tickcalls(   y, z, hit) {
+            for (y = 1; y <= nseg; y++) {
+                hit = (SEGT[y] ~ /docker|compose|COMPOSE_FILE/ || names(SEGT[y], HNAME))
+                for (z = 1; z <= nwrap; z++) if (names(SEGT[y], WDN[z])) hit = 1
+                for (z = 1; z <= nasg; z++) if (AV[z] ~ CALLTEXT && names(SEGT[y], AN[z])) hit = 1
+                if (hit) unread(SEGL[y], "a call in backticks inside a here-document, which this reader does not read")
+            }
         }
         # C code, S single-quoted, D double-quoted, N comment, H heredoc body.
         # A $( inside double quotes is code again until its own ), then quoted; a ( in
         # ${ } or a case pattern ) does not count, and one left open is LEXOPEN.
         # decision: t9-reader-follows-bash-or-refuses
-        function lex(   i, line, n, m, j, k, y, c, st, nh, body, cont, HD, HT, HX, HL, HR, tok, ns, CL, OPL, w, a) {
-            st = 0; ns = 0; LEXOPEN = 0; RN = 0; CTX[0] = "c"; BTEND = 0; nh = 0; body = 0
+        function lex(   i, line, n, m, j, k, y, c, st, nh, body, cont, HD, HT, HX, HL, HR, tok, ns, CL, OPL, w, a, ql, carry) {
+            carry = ""; st = 0; ns = 0; LEXOPEN = 0; RN = 0; CTX[0] = "c"; BTEND = 0; nh = 0; body = 0
             for (i = 1; i <= NR; i++) {
                 line = L[i]; n = length(line); m = ""; cont = 0
                 if (body) {
+                    M[i] = pad("H", n)
+                    # Bash joins a line ending in an odd \ to the next before it looks for the closing word.
+                    line = carry line; carry = ""
+                    match(L[i], /\\*$/)
+                    if (!HX[body] && RLENGTH % 2) { carry = substr(line, 1, length(line) - 1); continue }
                     tok = line; if (HT[body]) sub(/^\t+/, "", tok)
                     if (tok == HD[body]) { HTICK = 0; if (++body > nh) { nh = 0; body = 0 } }
                     else {
@@ -118,7 +144,6 @@
                             unread(i, "a here-document its $( ) may close, which bash versions read differently")
                         if (!HX[body]) bodyticks(line, i)
                     }
-                    M[i] = pad("H", n)
                     continue
                 }
                 j = 1
@@ -138,7 +163,7 @@
                         if (c == "\\" && j < n) { m = m "DD"; j += 2; continue }
                         if (c == "$" && substr(line, j + 1, 1) == "(") {
                             push((substr(line, j + 2, 1) == "(" && isarith(i, j + 2)) ? "a" : "c", i)
-                            RQ[RN] = 1; ns++; OPL[ns] = i
+                            RQ[RN] = ql; ns++; OPL[ns] = i
                             st = 0; m = m "CC"; j += 2; continue
                         }
                         m = m "D"; if (c == "\"") st = 0; j++; continue
@@ -146,9 +171,9 @@
                     pe = PATEND
                     if (c !~ /[ \t]/) PATEND = 0
                     if (c == "\\") { if (j < n) { m = m "CC"; j += 2 } else { m = m "C"; j++; cont = 1 } continue }
-                    if (c == "$" && substr(line, j + 1, 1) == q) { st = 3; m = m "CS"; j += 2; continue }
-                    if (c == q) { st = 1; m = m "S"; j++; continue }
-                    if (c == "\"") { st = 2; m = m "D"; j++; continue }
+                    if (c == "$" && substr(line, j + 1, 1) == q) { st = 3; ql = i; m = m "CS"; j += 2; continue }
+                    if (c == q) { st = 1; ql = i; m = m "S"; j++; continue }
+                    if (c == "\"") { st = 2; ql = i; m = m "D"; j++; continue }
                     if (c == "#" && CTX[RN] == "c" && (j == 1 || substr(line, j - 1, 1) ~ /[ \t;&|(]/)) {
                         for (y = 1; y <= RN; y++) if (RB[y] == i) unread(i, "a comment inside backticks, which ends where they close")
                         m = m pad("N", n - j + 1); j = n + 1; continue
@@ -167,6 +192,13 @@
                     }
                     if (c == "$" && substr(line, j + 1, 1) == "{") { push("b", i); m = m "CC"; j += 2; continue }
                     if (CTX[RN] == "b") { if (c == "}") RN--; m = m "C"; j++; continue }
+                    if (c == "$" && substr(line, j + 1, 1) == "[") { push("s", i); m = m "CC"; j += 2; continue }
+                    if (CTX[RN] == "s") {
+                        if (c == "[") RD[RN]++
+                        else if (c == "]") { if (RD[RN]) RD[RN]--; else RN-- }
+                        m = m "C"; j++; continue
+                    }
+                    if (c == "[" && CTX[RN] == "c" && subscript(line, j)) { push("s", i); m = m "C"; j++; continue }
                     if (c == "(" && CTX[RN] == "c" && substr(line, j + 1, 1) == "(" && isarith(i, j + 1)) {
                         push("a", i)
                         m = m "C"; j++; continue
@@ -181,7 +213,7 @@
                         # A command starts straight after a case pattern's ).
                         if (CS[RN] && CL[RN "," CS[RN]] == RD[RN]) PATEND = 1
                         else if (RD[RN]) RD[RN]--
-                        else { if (RQ[RN]) { ns--; st = 2 }; RN-- }
+                        else { if (RQ[RN]) { ns--; st = 2; ql = RQ[RN] }; RN-- }
                     }
                     m = m "C"; j++
                 }
@@ -195,7 +227,8 @@
             }
             if (nh) unread(HL[body ? body : 1], "a here-document this reader never saw close")
             if (ns) LEXOPEN = OPL[1]
-            else if (RN) unread(RL[1], "a $( ) or ${ } this reader never saw close")
+            else if (st) unread(ql, "a quote this reader never saw close")
+            else if (RN) unread(RL[1], "a $( ), ${ } or [ ] this reader never saw close")
         }
         # A command can run past its line: a trailing \, &&, || or | or an unclosed ( continues it.
         function needjoin(s, mk,   j, c, mc, depth, br, lj) {
@@ -327,20 +360,32 @@
         function above(z, ln) { return (AL[z] < ln || (AL[z] == ln && AK[z] < CURK)) }
         # The call's own prefix words (CALLPFX up to CURK) are its environment, not the shell's.
         function own(z) { return (AL[z] == CURLN && AK[z] >= CALLPFX && AK[z] < CURK) }
+        # Is nm assigned in more than one file? For a sourced array, read where it was built: more than once?
+        function mixed(nm,   z, f, n) {
+            for (z = 1; z <= nasg; z++) {
+                if (AN[z] != nm || AE[z] == 2 || own(z)) continue
+                if (n && (WSRC == 2 || AF[z] != f)) return 1
+                f = AF[z]; n = 1
+            }
+            return 0
+        }
         # The value a call reads: the assignments above it, in order. An
         # unconditional one replaces what is possible, one inside a branch adds
-        # to it, and two possible values are not a value (VARSPLIT).
-        function varval(nm, ln,   z, poss, np, S) {
+        # to it, and two possible values are not a value (VARSPLIT). One a followed helper
+        # reads (HM) and more than one file assigns has every value it is given, in any order.
+        function varval(nm, ln,   z, poss, np, S, mix) {
             S = sprintf("%c", 1)
+            mix = 0
+            if (HM) { HREAD[nm]; mix = mixed(nm) }
             poss = ""; np = 0; VARHAVE = 0; VARSPLIT = 0; VARIDX = 0; VARUNREAD = ""
             for (z = 1; z <= nasg; z++) {
                 if (AN[z] != nm || own(z)) continue
                 # A call inside a block or function runs after the lines below it too.
-                if (!above(z, ln)) { if (nm == "COMPOSE_FILE" && LDEP[ln] && VARUNREAD == "") VARUNREAD = CFBELOW; continue }
+                if (!mix && !above(z, ln)) { if (nm == "COMPOSE_FILE" && LDEP[ln] && VARUNREAD == "") VARUNREAD = CFBELOW; continue }
                 if (nm == "COMPOSE_FILE" && AC[z]) VARUNREAD = CFUNREAD
                 if (AE[z] == 2) continue
                 VARHAVE = 1; VARIDX = z
-                if (!AC[z]) { poss = AV[z]; np = 1; continue }
+                if (!AC[z] && (!mix || !np)) { poss = AV[z]; np = 1; continue }
                 # Nothing set above a branch: unset stays possible beside it.
                 if (!np) np = 1
                 if (index(S poss S, S AV[z] S) == 0) { poss = poss (np ? S : "") AV[z]; np++ }
@@ -407,28 +452,93 @@
         }
         # A wrapper is read the way a variable is: the definitions above the use,
         # an unconditional one replacing what is possible and one inside a branch
-        # adding to it. Two possible file sets are not a file set.
-        function wrapval(nm, ln,   z, np, S, key, poss) {
+        # adding to it. Two possible file sets are not a file set. A call inside a function runs after
+        # the lines below it, and one of a sourced helper counts every definition, wherever it stands.
+        function wrapval(nm, ln,   z, np, S, key, poss, all, nd, nr) {
             S = sprintf("%c", 1)
-            poss = ""; np = 0
+            poss = ""; np = 0; nd = 0; nr = 0
             WRAPHAVE = 0; WRAPSPLIT = 0; WFSET = ""; WBAD = ""; WNAMED = 0; WLINES = ""; WSRC = 0
+            all = (INFN[ln] != "" || fnname(ln) != "")
+            for (z = 1; z <= nwrap; z++) if (WDS[z] && WDN[z] == nm) all = 1
+            for (z = 1; z <= ndef; z++) if (DN[z] == nm && (all || DL[z] < ln)) { nd++; nr += DR[z] }
             for (z = 1; z <= nwrap; z++) {
-                if (WDL[z] >= ln || WDN[z] != nm) continue
+                if (WDL[z] == ln || (WDL[z] > ln && !all) || WDN[z] != nm) continue
                 WRAPHAVE = 1
                 WLINES = WLINES (WLINES ? "," : "") WDL[z]
                 key = WDF[z] S WDB[z] S WDNM[z]
-                # The script's own top-level function replaces one it sourced above.
-                if (!WDC[z] || (WDT[z] && WSRC && WDL[z] > WSRCLN)) { poss = key; np = 1 }
+                if (!WDC[z]) { poss = key; np = 1 }
                 else if (index(S poss S, S key S) == 0) { poss = poss (np ? S : "") key; np++ }
-                WFSET = WDF[z]; WBAD = WDB[z]; WNAMED = WDNM[z]; WSRC = WDS[z]; WSRCLN = WDL[z]
+                WFSET = WDF[z]; WBAD = WDB[z]; WNAMED = WDNM[z]
+                if (WDS[z]) WSRC = WDS[z]
             }
-            WRAPSPLIT = (np > 1)
+            # A definition not read as a wrapper, such as one after && or ||, may be the one that runs.
+            DEFSPLIT = (nd > 1 && nr < nd)
+            WRAPSPLIT = (np > 1 || DEFSPLIT)
             return WRAPHAVE
         }
-        # Whether token k is a command word: first, after a separator or keyword, or after its own assignments.
-        function cmdword(k,   z) {
-            for (z = k - 1; z >= 1 && T[z] ~ /^[A-Za-z_][A-Za-z0-9_]*=/; z--) ;
-            return (z < 1 || T[z] ~ /^([;()&|{}<>]|then|else|elif|do|if|while|until|!|time)$/)
+        # Where the redirect that ends at token z starts, its descriptor included; z when none does.
+        function redirect(z,   y) {
+            y = z - 1
+            if (T[y] == "&" && T[y - 1] ~ /^[<>]$/) y--
+            if (y < 1 || T[y] !~ /^[<>]$/) return z
+            while (T[y - 1] ~ /^[<>]$/) y--
+            if (T[y - 1] ~ /^[0-9]+$/ && TPOS[y - 1] + length(T[y - 1]) == TPOS[y]) y--
+            return y - 1
+        }
+        # Whether token k is a command word: first, after a separator or keyword, or after its own
+        # assignments and redirects.
+        function cmdword(k,   z, y) {
+            for (z = k - 1; z >= 1; z = y) {
+                y = redirect(z)
+                if (y == z && T[z] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) y--
+                if (y == z) break
+            }
+            return (z < 1 || T[z] ~ ("^([;()&|{}<>]|" CMDKW ")$"))
+        }
+        # Every definition of a function, or of an array that holds a compose call; DR says calls() read it.
+        function defs(   i, k, cnt, nm, last) {
+            for (i = 1; i <= NR; i = LE[i] + 1) {
+                cnt = tokenize(LS[i], LM[i])
+                for (k = 1; k <= cnt; k++) {
+                    if (T[k + 1] != "(" || !cmdword(k)) {
+                        if (T[k] != "function" || !cmdword(k)) continue
+                        nm = T[k + 1]
+                    } else if (T[k + 2] == ")" && T[k] !~ /=$/) nm = T[k]
+                    else if (T[k] ~ /^[A-Za-z_][A-Za-z0-9_]*=$/ && substr(LS[i], TPOS[k]) ~ CALLTEXT) {
+                        nm = T[k]; sub(/=$/, "", nm)
+                    } else continue
+                    if (nm ~ /^[A-Za-z_][A-Za-z0-9_-]*$/) { ndef++; DN[ndef] = nm; DL[ndef] = i; DR[ndef] = 0; DS[ndef] = 0 }
+                }
+            }
+        }
+        # The wrapper just read at line i is the definition of nm that stands there, or last above it.
+        function defread(nm, i,   z) {
+            for (z = ndef; z >= 1; z--) if (!DS[z] && DN[z] == nm && DL[z] <= i) { DR[z] = 1; return }
+        }
+        # The variable the command word at k spells, "" when it is none. REND is its last token, and ROP
+        # is its text when its ${ } holds more than the name.
+        function reference(k, cnt,   t) {
+            t = T[k]; REND = k; ROP = ""
+            if (t == "$" && T[k + 1] == "{") {
+                t = "${"; REND = k + 1
+                while (REND < cnt && T[REND] != "}") { REND++; t = t (REND > k + 2 ? " " : "") T[REND] }
+            }
+            t = bare(t); sub(/ \}$/, "}", t)
+            if (t ~ /^\$[A-Za-z_][A-Za-z0-9_]*$/) return substr(t, 2)
+            if (t !~ /^\$\{[A-Za-z_][^}]*\}$/) return ""
+            t = substr(t, 3, length(t) - 3); sub(/\[[@*]\]$/, "", t)
+            if (t !~ /^[A-Za-z_][A-Za-z0-9_]*$/) { ROP = t; sub(/[^A-Za-z0-9_].*$/, "", t) }
+            return t
+        }
+        # A build through a name no wrapper was read for, as the reason to refuse it; "" when it is no compose call.
+        function unreadhelper(nm, ref,   z) {
+            if (ref) {
+                if (ROP ~ CALLTEXT) return "a build through " nm ", which holds a compose call in a string this reader does not read"
+                for (z = 1; z <= nasg; z++) if (AN[z] == nm && AV[z] ~ CALLTEXT)
+                    return "a build through " nm ", which holds a compose call in a string this reader does not read"
+            }
+            if (nm !~ ("^" HNAME "$") || (!ref && nm in FNREAD && !DEFSPLIT)) return ""
+            return "a build through " nm ", which nothing read above this line defines as a compose call"
         }
         # The function whose body line i is, or opens.
         function fnname(i) {
@@ -439,19 +549,30 @@
         function valopt(t) {
             return (t ~ /^(-p|--project-name|--env-file|--profile|--project-directory|--progress|--ansi|--parallel|-c|--context)$/)
         }
-        # Does the call of a helper at k build? Its first word that is no compose option says so.
-        function helperbuilds(k, cnt,   p) {
-            for (p = k + 1; p <= cnt && T[p] ~ /^-/; p++) if (valopt(T[p]) || T[p] ~ /^(-f|--file)$/) p++
-            return (T[p] == "build" || (T[p] ~ /^(up|run|create)$/ && upbuilds(p + 1, cnt, T[p] == "run")))
+        # May the call of a helper at k build? Its first word that is no compose option says so, and one
+        # the shell puts together at run time may.
+        function helperbuilds(k, cnt,   p, t) {
+            for (p = k + 1; p <= cnt; p++) {
+                t = bare(T[p])
+                if (t ~ /^[0-9]+$/ && T[p + 1] ~ /^[<>]$/) continue
+                if (t ~ /^[<>]$/) { while (T[p + 1] ~ /^[<>&]$/) p++; p++; continue }
+                if (t !~ /^-/) break
+                if (valopt(t) || t ~ /^(-f|--file)$/) p++
+            }
+            if (p > cnt) return 0
+            return (t == "build" || t == "{" || t ~ /\$/ || (t ~ /^(up|run|create)$/ && upbuilds(p + 1, cnt, t == "run")))
         }
-        # A sourced helper holds its -f words unread: a function (WSRC 1) reads its variables at the
-        # call, an array (WSRC 2) where its file was sourced.
-        function sourcedfiles(   nw, W, z, ln, kk, px) {
-            ln = CURLN; kk = CURK; px = CALLPFX
-            if (WSRC == 2) { CURLN = WSRCLN; CURK = 1; CALLPFX = 1 }
+        # A sourced helper holds its -f words unread: it reads its variables at the call (HM), and a
+        # variable the call itself sets is one more value.
+        function sourcedfiles(   nw, W, z, v) {
+            split("", HREAD); HM = 1
             nw = split(WFSET, W, sprintf("%c", 1))
             for (z = 1; z <= nw; z++) addfile(W[z])
-            CURLN = ln; CURK = kk; CALLPFX = px
+            HM = 0
+            for (z = CALLPFX; z < CURK; z++) {
+                v = T[z]; sub(/=.*$/, "", v)
+                if (v != T[z] && v in HREAD) bad(wrap " (more than one file set is possible: this call sets " v ")")
+            }
         }
         # A compose file is named by its basename here, but a directory written
         # out must be this root: `-f infra/x.yml` is not the x.yml beside it.
@@ -490,12 +611,18 @@
             SHUT["fi"] = "if"; SHUT["esac"] = "case"; SHUT["done"] = "loop"; SHUT["}"] = "{"
             CFUNREAD = "COMPOSE_FILE is assigned, exported or cleared other than on a plain top-level line above this call"
             CFBELOW = "COMPOSE_FILE is assigned, exported or cleared on a line below this call, which runs inside a block or function"
+            CFMIXED = "COMPOSE_FILE (more than one file set is possible: more than one file assigns it)"
+            CMDKW = "(then|do|else|elif|if|while|until|!|time|coproc)"
+            HNAME = "([A-Za-z0-9_-]*[_-])?(dc|DC|compose|COMPOSE)"
+            CALLTEXT = "docker[ \t-]+compose"
             while (prefile != "" && (getline pl < prefile) > 0) {
                 npf = split(pl, PF, "\t")
-                if (PF[1] == "wrap") {
+                if (PF[1] == "part") { npart++; PTL[npart] = PF[2] + 0; PTF[npart] = PF[3] }
+                else if (PF[1] == "def") { ndef++; DL[ndef] = PF[2] + 0; DN[ndef] = PF[3]; DR[ndef] = PF[4] + 0; DS[ndef] = 1 }
+                else if (PF[1] == "wrap") {
                     nwrap++; WDL[nwrap] = PF[2] + 0; WDN[nwrap] = PF[3]; WDC[nwrap] = PF[4] + 0; WDNM[nwrap] = PF[5] + 0
                     WDS[nwrap] = PF[6] + 0; WDB[nwrap] = PF[7]; WDF[nwrap] = PF[8]
-                } else if (npf >= 5) note(PF[2], PF[3], PF[4], PF[5], PF[1])
+                } else if (npf >= 5) { note(PF[2], PF[3], PF[4], PF[5], PF[1]); AF[nasg] = PF[6] }
             }
             srcln = srcbad; sub(/:.*$/, "", srcln); srcln += 0
             srcpath = srcbad; sub(/^[0-9]*:/, "", srcpath)
@@ -568,30 +695,46 @@
             if (emit == "assign") {
                 for (z = 1; z <= nasg; z++)
                     printf "asg\t%s\t%s\t%d\t%d\n", AN[z], AV[z], AE[z], AC[z]
-                if (nlx || LEXOPEN) print "asgbad"
             }
+            defs()
+            # The first pass reads the wrappers, so the second knows one defined below the function that calls it.
+            PASS = 1; calls()
+            if (emit != "assign") {
+                nout = 0; split("", SEEN); split("", USEDDEF)
+                PASS = 2; calls()
+            }
+            tickcalls()
+            report()
+        }
+        function calls() {
             for (i = 1; i <= NR; i++) {
                 CURLN = i
                 cnt = tokenize(LS[i], LM[i])
+                refend = 0
                 for (k = 1; k <= cnt; k++) {
+                    # The inside of a ${NAME} read as one word is not read again.
+                    if (k <= refend) continue
                     start = 0; wrap = ""; CURK = k; CALLPFX = k
                     if (T[k] == "docker" && T[k + 1] == "build") pullnote(k + 2, cnt)
                     else if (T[k] == "docker" && T[k + 1] == "buildx" && T[k + 2] == "build") pullnote(k + 3, cnt)
                     if (T[k] == "docker" && T[k + 1] == "compose") start = k + 2
                     else if (T[k] == "docker-compose") start = k + 1
                     else {
-                        nm = T[k]
-                        gsub("[\"" q "]", "", nm)
-                        sub(/^\$\{?/, "", nm); sub(/\[[@*]\]\}?$/, "", nm); sub(/\}$/, "", nm)
-                        if (nm != T[k] && nm ~ /^[A-Za-z_][A-Za-z0-9_]*$/) {
+                        nm = reference(k, cnt); ref = (nm != "")
+                        if (!ref) nm = bare(T[k])
+                        if (ref && ROP == "") {
+                            refend = REND
                             vv = varval(nm, i)
                             if (VARHAVE && (vv ~ /^docker[ \t]+compose$/ || vv == "docker-compose")) {
-                                start = k + 1; SEEN[AL[VARIDX]] = 1
-                            } else if (wrapval(nm, i)) { start = k + 1; wrap = nm }
-                        } else if (cmdword(k)) {
-                            if (wrapval(nm, i)) { start = k + 1; wrap = nm }
-                            else if (nm ~ /^([A-Za-z0-9_]*_)?(dc|compose)$/ && !(nm in FNREAD) && helperbuilds(k, cnt))
-                                out(sprintf("setbad\t%s\t%d\ta build through %s, which nothing read above this line defines as a compose call\n", script, i, nm), 0)
+                                start = REND + 1; SEEN[AL[VARIDX]] = 1
+                            }
+                        }
+                        # The name in its own definition, dc ( ), is no call.
+                        if (T[k + 1] == "(") continue
+                        if (!start && ROP == "" && (ref || nm != T[k] || cmdword(k)) && wrapval(nm, i)) { start = REND + 1; wrap = nm }
+                        if (!start && cmdword(k) && helperbuilds(REND, cnt)) {
+                            why = unreadhelper(nm, ref)
+                            if (why != "") out(sprintf("setbad\t%s\t%d\t%s\n", script, i, why), 0)
                         }
                     }
                     if (!start) continue
@@ -662,12 +805,17 @@
                             gsub(/\t/, " ", FSET); printf "wrap\t%s\t%s\n", v, FSET
                         }
                         if (nm != "") {
-                            nwrap++; WDN[nwrap] = nm; WDL[nwrap] = i; WDC[nwrap] = (LDEP[i] > 0) ? 1 : 0
-                            WDF[nwrap] = FSET; WDB[nwrap] = BAD; WDNM[nwrap] = named; WDS[nwrap] = 0; WDT[nwrap] = (!arr && LDEP[i] <= 1)
                             defline = i
+                            if (PASS == 1) {
+                                nwrap++; WDN[nwrap] = nm; WDL[nwrap] = i; WDC[nwrap] = (LDEP[i] > 0) ? 1 : 0
+                                WDF[nwrap] = FSET; WDB[nwrap] = BAD; WDNM[nwrap] = named; WDS[nwrap] = 0
+                                defread(nm, i)
+                            }
                         }
                     }
                     if (emit == "assign") continue
+                    if (subc ~ /^(build|up|run|create)$/)
+                        for (z = 1; z <= npart; z++) if (PTL[z] <= i || INFN[i] != "" || fnname(i) != "") PTU[z] = 1
                     # A call that inspects or tears down builds nothing, whatever
                     # named its files; a subcommand never read is not judged either.
                     idle = (subc ~ "^(down|ps|logs|config|version|ls|images|top|port|kill|stop|rm|" \
@@ -680,7 +828,9 @@
                         nsep = split(cfp, SEP, ":")
                         for (z = 1; z <= nsep; z++) addfile(SEP[z])
                     } else if (!named) {
-                        vv = varval("COMPOSE_FILE", i)
+                        HM = (wrap != "" && WSRC)
+                        vv = varval("COMPOSE_FILE", i); HM = 0
+                        if (VARSPLIT && VARUNREAD == "") VARUNREAD = CFMIXED
                         if (clr) { VARHAVE = 0; VARUNREAD = "" }
                         if (VARUNREAD != "") {
                             origin = "COMPOSE_FILE"
@@ -712,7 +862,15 @@
                     if (FSET != "" || BAD != "" || teardown) for (z = i; z <= LE[i]; z++) SEEN[z] = 1
                 }
             }
-            if (emit == "assign") exit
+        }
+        function report() {
+            if (emit == "assign") {
+                for (z = 1; z <= ndef; z++) printf "def\t%s\t%d\n", DN[z], DR[z]
+                if (nlx || LEXOPEN) print "asgbad"
+                return
+            }
+            for (z = 1; z <= npart; z++)
+                if (PTU[z]) out(sprintf("setbad\t%s\t%d\t%s, sourced here, which this reader can read only in part, before a call that may build\n", script, PTL[z], PTF[z]), 0)
             for (z = 1; z <= nlx; z++) out(sprintf("setbad\t%s\t%d\t%s\n", script, LXL[z], LXW[z]), 0)
             if (LEXOPEN) out(sprintf("setbad\t%s\t%d\ta quoted $( ) this reader never saw close\n", script, LEXOPEN), 0)
             for (z = 1; z <= nout; z++)
