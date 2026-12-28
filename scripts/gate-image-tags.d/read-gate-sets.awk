@@ -7,68 +7,198 @@
             w = p; sub(/.*[^A-Za-z]/, "", w)
             return (w ~ /^(then|do|else|elif)$/ && (w == p || substr(p, length(p) - length(w), 1) ~ /[ \t;&|(]/))
         }
+        # A shape the reader cannot follow: the script is refused at that line, not passed.
+        function unread(ln, why) { if (!((ln, why) in LXS)) { LXS[ln, why]; nlx++; LXL[nlx] = ln; LXW[nlx] = why } }
+        # Whether the (( whose second ( is at i,j is arithmetic: bash says so only when )) closes it.
+        function isarith(i, j,   n, c, d, sq, dq) {
+            d = 0; sq = 0; dq = 0
+            for (j++; i <= NR; i++) {
+                n = length(L[i])
+                for (; j <= n; j++) {
+                    c = substr(L[i], j, 1)
+                    if (sq) { if (c == q) sq = 0; continue }
+                    if (c == "\\") { j++; continue }
+                    if (c == "\"") { dq = !dq; continue }
+                    if (dq) continue
+                    if (c == q) sq = 1
+                    else if (c == "(") d++
+                    else if (c == ")") { if (!d) return (substr(L[i], j + 1, 1) == ")"); d-- }
+                }
+                j = 1
+            }
+            return 0
+        }
+        # What a backtick's text is once its own level of backslashes is gone.
+        function unescape(s, dq,   j, n, c, o) {
+            o = ""; n = length(s)
+            for (j = 1; j <= n; j++) {
+                c = substr(s, j, 1)
+                if (c == "\\" && (index("\\$`", substr(s, j + 1, 1)) || (dq && substr(s, j + 1, 1) == "\"")) && j < n) c = substr(s, ++j, 1)
+                o = o c
+            }
+            return o
+        }
+        # Rewrites the backtick at i,j and its closer in L as $( ), so one reader follows both. BTEND is
+        # the closer's line; 0 is returned when nothing closes it.
+        function backtick(i, j, dq,   e, k, n, c, z) {
+            k = j + 1
+            for (e = i; e <= NR; e++) {
+                n = length(L[e])
+                for (; k <= n; k++) {
+                    c = substr(L[e], k, 1)
+                    if (c == "\\") k++
+                    else if (c == "`") break
+                }
+                if (k <= n && c == "`") break
+                k = 1
+            }
+            if (e > NR) return 0
+            BTEND = e
+            # The blank before ) keeps a last \ from escaping it, and `(x)` from reading as $((x)).
+            L[e] = (e == i ? substr(L[i], 1, j - 1) "$(" unescape(substr(L[i], j + 1, k - j - 1), dq) \
+                : unescape(substr(L[e], 1, k - 1), dq)) " )" substr(L[e], k + 1)
+            if (e > i) L[i] = substr(L[i], 1, j - 1) "$(" unescape(substr(L[i], j + 1), dq)
+            for (z = i + 1; z < e; z++) L[z] = unescape(L[z], dq)
+            return 1
+        }
+        # An open context: c a $( ), a arithmetic, b a ${ }. Only c holds comments and here-documents.
+        function push(ty, i) { RN++; CTX[RN] = ty; RD[RN] = 0; RL[RN] = i; RB[RN] = BTEND; BTEND = 0 }
+        # The here-document delimiter at j, read as bash reads a word: HW, HQ quoted, HB unreadable.
+        function delimiter(line, j,   n, c, k, from) {
+            HW = ""; HQ = 0; HB = 0; n = length(line)
+            while (substr(line, j, 1) ~ /[ \t]/) j++
+            from = j; HFROM = j
+            for (; j <= n; j++) {
+                c = substr(line, j, 1)
+                if (c ~ /[ \t;&|()<>]/) break
+                if (c == "`" || (c == "$" && index("({[\"" q, substr(line, j + 1, 1)) && j < n)) { HB = 1; break }
+                if (c == "\\") {
+                    HQ = 1
+                    if (j == n) { HB = 1; break }
+                    HW = HW substr(line, ++j, 1)
+                } else if (c == q || c == "\"") {
+                    HQ = 1
+                    for (k = j + 1; k <= n && substr(line, k, 1) != c; k++) {
+                        if (c == "\"" && substr(line, k, 1) == "\\" && k < n && index("\\$`\"", substr(line, k + 1, 1))) k++
+                        HW = HW substr(line, k, 1)
+                    }
+                    if (k > n) { HB = 1; break }
+                    j = k
+                } else HW = HW c
+            }
+            if (j == from) HB = 1
+            return j
+        }
+        # An unquoted here-document runs the backticks in its body; one that names a compose call is not read.
+        function bodyticks(s, i,   j, n, c, seg) {
+            seg = ""; n = length(s)
+            for (j = 1; j <= n; j++) {
+                c = substr(s, j, 1)
+                if (c == "\\") { if (HTICK) seg = seg substr(s, j, 2); j++; continue }
+                if (c == "`") { HTICK = !HTICK; seg = seg " "; continue }
+                if (HTICK) seg = seg c
+            }
+            if (seg ~ /docker|compose|COMPOSE_FILE|(^|[^A-Za-z0-9_])dc[ \t]/)
+                unread(i, "a call in backticks inside a here-document, which this reader does not read")
+        }
         # C code, S single-quoted, D double-quoted, N comment, H heredoc body.
         # A $( inside double quotes is code again until its own ), then quoted; a ( in
         # ${ } or a case pattern ) does not count, and one left open is LEXOPEN.
-        function lex(   i, line, n, m, j, c, st, hd, nhd, tok, hre, ns, PD, BR, CS, CL, OPL, w, a) {
-            st = 0; hd = ""; ns = 0; LEXOPEN = 0
-            hre = "^<<[-~]?[ \t]*[\\\\\"" q "]?[A-Za-z_][A-Za-z0-9_]*[\"" q "]?"
+        # decision: t9-reader-follows-bash-or-refuses
+        function lex(   i, line, n, m, j, k, y, c, st, nh, body, cont, ispat, HD, HT, HX, HL, HR, tok, ns, PD, CS, CL, OPL, w, a) {
+            st = 0; ns = 0; LEXOPEN = 0; RN = 0; CTX[0] = "c"; BTEND = 0; nh = 0; body = 0
             for (i = 1; i <= NR; i++) {
-                line = L[i]; n = length(line); m = ""
-                if (hd != "") {
-                    tok = line; sub(/^[ \t]*/, "", tok); sub(/[ \t]*$/, "", tok)
-                    if (tok == hd) hd = ""
+                line = L[i]; n = length(line); m = ""; cont = 0
+                if (body) {
+                    tok = line; if (HT[body]) sub(/^\t+/, "", tok)
+                    if (tok == HD[body]) { HTICK = 0; if (++body > nh) { nh = 0; body = 0 } }
+                    else {
+                        if (HR[body] && index(tok, HD[body]) == 1 && index(substr(tok, length(HD[body]) + 1), ")"))
+                            unread(i, "a here-document its $( ) may close, which bash versions read differently")
+                        if (!HX[body]) bodyticks(line, i)
+                    }
                     M[i] = pad("H", n)
                     continue
                 }
-                j = 1; nhd = ""
+                j = 1
                 while (j <= n) {
                     c = substr(line, j, 1)
                     if (st == 1) { m = m "S"; if (c == q) st = 0; j++; continue }
+                    if (st == 3) {
+                        if (c == "\\" && j < n) { m = m "SS"; j += 2; continue }
+                        m = m "S"; if (c == q) st = 0; j++; continue
+                    }
+                    if (c == "`") {
+                        if (backtick(i, j, st == 2)) { line = L[i]; n = length(line); continue }
+                        unread(i, "a backtick this reader never saw close")
+                        m = m (st == 2 ? "D" : "C"); j++; continue
+                    }
                     if (st == 2) {
                         if (c == "\\" && j < n) { m = m "DD"; j += 2; continue }
                         if (c == "$" && substr(line, j + 1, 1) == "(") {
-                            ns++; PD[ns] = 0; BR[ns] = 0; CS[ns] = 0; OPL[ns] = i
+                            push((substr(line, j + 2, 1) == "(" && isarith(i, j + 2)) ? "a" : "c", i)
+                            ns++; PD[ns] = 0; CS[ns] = 0; OPL[ns] = i
                             st = 0; m = m "CC"; j += 2; continue
                         }
                         m = m "D"; if (c == "\"") st = 0; j++; continue
                     }
                     pe = PATEND
                     if (c !~ /[ \t]/) PATEND = 0
-                    if (c == "\\") { if (j < n) { m = m "CC"; j += 2 } else { m = m "C"; j++ } continue }
+                    if (c == "\\") { if (j < n) { m = m "CC"; j += 2 } else { m = m "C"; j++; cont = 1 } continue }
+                    if (c == "$" && substr(line, j + 1, 1) == q) { st = 3; m = m "CS"; j += 2; continue }
                     if (c == q) { st = 1; m = m "S"; j++; continue }
                     if (c == "\"") { st = 2; m = m "D"; j++; continue }
-                    if (c == "#" && (j == 1 || substr(line, j - 1, 1) ~ /[ \t;&|(]/)) {
+                    if (c == "#" && CTX[RN] == "c" && (j == 1 || substr(line, j - 1, 1) ~ /[ \t;&|(]/)) {
+                        for (y = 1; y <= RN; y++) if (RB[y] == i) unread(i, "a comment inside backticks, which ends where they close")
                         m = m pad("N", n - j + 1); j = n + 1; continue
                     }
                     if (substr(line, j, 3) == "<<<") { m = m "CCC"; j += 3; continue }
-                    if (substr(line, j, 2) == "<<" && match(substr(line, j), hre)) {
-                        tok = substr(line, j + RSTART - 1, RLENGTH)
-                        sub(/^<<[-~]?[ \t]*/, "", tok)
-                        gsub("[\"" q "\\\\]", "", tok)
-                        nhd = tok
-                        m = m pad("C", RLENGTH); j += RLENGTH; continue
+                    if (substr(line, j, 2) == "<<" && CTX[RN] == "c") {
+                        a = (substr(line, j + 2, 1) == "-")
+                        k = delimiter(line, j + 2 + a)
+                        if (HB) unread(i, "a here-document delimiter this reader cannot read")
+                        else { nh++; HD[nh] = HW; HT[nh] = a; HX[nh] = HQ; HL[nh] = i; HR[nh] = RN }
+                        m = m pad("C", HFROM - j) pad(HQ ? "S" : "C", k - HFROM); j = k; continue
                     }
-                    if (ns && c == "$" && substr(line, j + 1, 1) == "{") { BR[ns]++; m = m "CC"; j += 2; continue }
-                    if (ns && BR[ns]) { if (c == "}") BR[ns]--; m = m "C"; j++; continue }
+                    if (c == "$" && substr(line, j + 1, 1) == "(") {
+                        push((substr(line, j + 2, 1) == "(" && isarith(i, j + 2)) ? "a" : "c", i)
+                        if (ns) PD[ns]++
+                        m = m "CC"; j += 2; continue
+                    }
+                    if (c == "$" && substr(line, j + 1, 1) == "{") { push("b", i); m = m "CC"; j += 2; continue }
+                    if (CTX[RN] == "b") { if (c == "}") RN--; m = m "C"; j++; continue }
+                    if (c == "(" && CTX[RN] == "c" && substr(line, j + 1, 1) == "(" && isarith(i, j + 1)) {
+                        push("a", i); if (ns) PD[ns]++
+                        m = m "C"; j++; continue
+                    }
                     if (ns && (cmdpos(line, j) || pe)) {
                         w = substr(line, j, 4); a = substr(line, j + 4, 1)
                         if (w == "case" && (a == "" || a ~ /[ \t]/)) { CS[ns]++; CL[ns "," CS[ns]] = PD[ns] }
                         else if (w == "esac" && CS[ns] && (a == "" || a ~ /[ \t;&|)]/)) CS[ns]--
                     }
+                    ispat = 0
                     if (ns && c == "(") PD[ns]++
                     else if (ns && c == ")") {
                         # A command starts straight after a case pattern's ).
-                        if (CS[ns] && CL[ns "," CS[ns]] == PD[ns]) PATEND = 1
+                        if (CS[ns] && CL[ns "," CS[ns]] == PD[ns]) { PATEND = 1; ispat = 1 }
                         else if (PD[ns]) PD[ns]--
                         else { ns--; st = 2 }
                     }
+                    if (c == "(") RD[RN]++
+                    else if (c == ")" && !ispat) { if (RD[RN]) RD[RN]--; else if (RN) RN-- }
                     m = m "C"; j++
                 }
                 M[i] = m
-                if (nhd != "") hd = nhd
+                # The bodies start after the first newline that ends a command line, not one a quote, \ or ${ } spans.
+                if (nh && !st && !cont && CTX[RN] == "c") {
+                    for (y = 1; y <= nh; y++)
+                        if (HR[y] != RN) unread(HL[y], "a here-document whose $( ) opens or closes before its body")
+                    body = 1
+                }
             }
+            if (nh) unread(HL[body ? body : 1], "a here-document this reader never saw close")
             if (ns) LEXOPEN = OPL[1]
+            else if (RN) unread(RL[1], "a $( ) or ${ } this reader never saw close")
         }
         # A command can run past its line: a trailing \, &&, || or | or an unclosed ( continues it.
         function needjoin(s, mk,   j, c, mc, depth, br, lj) {
@@ -284,24 +414,54 @@
         function wrapval(nm, ln,   z, np, S, key, poss) {
             S = sprintf("%c", 1)
             poss = ""; np = 0
-            WRAPHAVE = 0; WRAPSPLIT = 0; WFSET = ""; WBAD = ""; WNAMED = 0; WLINES = ""
+            WRAPHAVE = 0; WRAPSPLIT = 0; WFSET = ""; WBAD = ""; WNAMED = 0; WLINES = ""; WSRC = 0
             for (z = 1; z <= nwrap; z++) {
                 if (WDL[z] >= ln || WDN[z] != nm) continue
                 WRAPHAVE = 1
                 WLINES = WLINES (WLINES ? "," : "") WDL[z]
                 key = WDF[z] S WDB[z] S WDNM[z]
-                if (!WDC[z]) { poss = key; np = 1 }
+                # The script's own top-level function replaces one it sourced above.
+                if (!WDC[z] || (WDT[z] && WSRC && WDL[z] > WSRCLN)) { poss = key; np = 1 }
                 else if (index(S poss S, S key S) == 0) { poss = poss (np ? S : "") key; np++ }
-                WFSET = WDF[z]; WBAD = WDB[z]; WNAMED = WDNM[z]
+                WFSET = WDF[z]; WBAD = WDB[z]; WNAMED = WDNM[z]; WSRC = WDS[z]; WSRCLN = WDL[z]
             }
             WRAPSPLIT = (np > 1)
             return WRAPHAVE
+        }
+        # Whether token k is a command word: first, after a separator or keyword, or after its own assignments.
+        function cmdword(k,   z) {
+            for (z = k - 1; z >= 1 && T[z] ~ /^[A-Za-z_][A-Za-z0-9_]*=/; z--) ;
+            return (z < 1 || T[z] ~ /^([;()&|{}<>]|then|else|elif|do|if|while|until|!|time)$/)
+        }
+        # The function whose body line i is, or opens.
+        function fnname(i) {
+            if (T[1] ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && T[2] == "(" && T[3] == ")") return T[1]
+            if (T[1] == "function" && T[2] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) return T[2]
+            return (INFN[i] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) ? INFN[i] : ""
+        }
+        function valopt(t) {
+            return (t ~ /^(-p|--project-name|--env-file|--profile|--project-directory|--progress|--ansi|--parallel|-c|--context)$/)
+        }
+        # Does the call of a helper at k build? Its first word that is no compose option says so.
+        function helperbuilds(k, cnt,   p) {
+            for (p = k + 1; p <= cnt && T[p] ~ /^-/; p++) if (valopt(T[p]) || T[p] ~ /^(-f|--file)$/) p++
+            return (T[p] == "build" || (T[p] ~ /^(up|run|create)$/ && upbuilds(p + 1, cnt, T[p] == "run")))
+        }
+        # A sourced helper holds its -f words unread: a function (WSRC 1) reads its variables at the
+        # call, an array (WSRC 2) where its file was sourced.
+        function sourcedfiles(   nw, W, z, ln, kk, px) {
+            ln = CURLN; kk = CURK; px = CALLPFX
+            if (WSRC == 2) { CURLN = WSRCLN; CURK = 1; CALLPFX = 1 }
+            nw = split(WFSET, W, sprintf("%c", 1))
+            for (z = 1; z <= nw; z++) addfile(W[z])
+            CURLN = ln; CURK = kk; CALLPFX = px
         }
         # A compose file is named by its basename here, but a directory written
         # out must be this root: `-f infra/x.yml` is not the x.yml beside it.
         # A directory the script computes from its own path is this root; one
         # only the environment names is not a directory this check can resolve.
         function addfile(v,   b, d) {
+            if (emit == "assign") { FSET = FSET (FSET == "" ? "" : sprintf("%c", 1)) v; return }
             SPLITVAR = ""; UNREADWHY = ""
             b = expand(v)
             gsub("[\"" q "]", "", b)
@@ -333,8 +493,13 @@
             SHUT["fi"] = "if"; SHUT["esac"] = "case"; SHUT["done"] = "loop"; SHUT["}"] = "{"
             CFUNREAD = "COMPOSE_FILE is assigned, exported or cleared other than on a plain top-level line above this call"
             CFBELOW = "COMPOSE_FILE is assigned, exported or cleared on a line below this call, which runs inside a block or function"
-            while (prefile != "" && (getline pl < prefile) > 0)
-                if (split(pl, PF, "\t") >= 5) note(PF[2], PF[3], PF[4], PF[5], PF[1])
+            while (prefile != "" && (getline pl < prefile) > 0) {
+                npf = split(pl, PF, "\t")
+                if (PF[1] == "wrap") {
+                    nwrap++; WDL[nwrap] = PF[2] + 0; WDN[nwrap] = PF[3]; WDC[nwrap] = PF[4] + 0; WDNM[nwrap] = PF[5] + 0
+                    WDS[nwrap] = PF[6] + 0; WDB[nwrap] = PF[7]; WDF[nwrap] = PF[8]
+                } else if (npf >= 5) note(PF[2], PF[3], PF[4], PF[5], PF[1])
+            }
             srcln = srcbad; sub(/:.*$/, "", srcln); srcln += 0
             srcpath = srcbad; sub(/^[0-9]*:/, "", srcpath)
         }
@@ -406,7 +571,7 @@
             if (emit == "assign") {
                 for (z = 1; z <= nasg; z++)
                     printf "asg\t%s\t%s\t%d\t%d\n", AN[z], AV[z], AE[z], AC[z]
-                exit
+                if (nlx || LEXOPEN) print "asgbad"
             }
             for (i = 1; i <= NR; i++) {
                 CURLN = i
@@ -426,8 +591,11 @@
                             if (VARHAVE && (vv ~ /^docker[ \t]+compose$/ || vv == "docker-compose")) {
                                 start = k + 1; SEEN[AL[VARIDX]] = 1
                             } else if (wrapval(nm, i)) { start = k + 1; wrap = nm }
-                        } else if (wrapval(nm, i) && (k == 1 || T[k - 1] ~ /^[;()&|{}<>]$/ ||
-                                   T[k - 1] ~ /^(then|else|elif|do)$/)) { start = k + 1; wrap = nm }
+                        } else if (cmdword(k)) {
+                            if (wrapval(nm, i)) { start = k + 1; wrap = nm }
+                            else if (nm ~ /^([A-Za-z0-9_]*_)?(dc|compose)$/ && !(nm in FNREAD) && helperbuilds(k, cnt))
+                                out(sprintf("setbad\t%s\t%d\ta build through %s, which nothing read above this line defines as a compose call\n", script, i, nm), 0)
+                        }
                     }
                     if (!start) continue
                     cfh = 0; clr = 0; envodd = ""
@@ -452,6 +620,7 @@
                     FSET = ""; BAD = ""; subc = ""; named = 0; defline = 0
                     if (wrap != "") {
                         if (WRAPSPLIT) { bad(wrap " (more than one file set is possible above this line)"); named = 1 }
+                        else if (WSRC && emit != "assign") { BAD = WBAD; named = WNAMED; sourcedfiles() }
                         else { FSET = WFSET; BAD = WBAD; named = WNAMED }
                         nwl = split(WLINES, WL, ",")
                         for (z = 1; z <= nwl; z++) { SEEN[WL[z]] = 1; USEDDEF[WL[z]] = 1 }
@@ -462,11 +631,11 @@
                         if (t == "-f" || t == "--file") { named = 1; addfile(T[++p]); continue }
                         if (t ~ /^--file=/) { named = 1; addfile(substr(t, 8)); continue }
                         # decision: why-the-guard-reads-no-arrays
-                        valslot = (t == "-p" || t == "--project-name" || t == "--env-file" || t == "--profile" ||
-                            t == "--project-directory" || t == "--progress" || t == "--ansi" ||
-                            t == "--parallel" || t == "-c" || t == "--context")
-                        if (named && (arrayword(p) || (valslot && arrayword(p + 1))))
+                        valslot = valopt(t)
+                        if (named && (arrayword(p) || (valslot && arrayword(p + 1)))) {
                             out(sprintf("arrword\t%s\t%d\n", script, i), 0)
+                            if (emit == "assign") bad("an array word among its compose options")
+                        }
                         if (t ~ /^-f./) {
                             vv = substr(t, 3); sub(/^=/, "", vv)
                             named = 1; addfile(vv); continue
@@ -476,24 +645,32 @@
                         if (t ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
                         subc = t; break
                     }
-                    if (subc == "" || subc ~ /\$[@*]/) subc = "-"
+                    passes = (subc ~ /\$[@*]/)
+                    if (subc == "" || passes) subc = "-"
+                    else if (subc ~ /^(build|up|run|create)$/) FNREAD[fnname(i)]
                     # decision: deploy-builds-pull-their-base
                     if (subc == "build") pullnote(p + 1, cnt)
                     else if (subc ~ /^(up|run|create)$/ && upbuilds(p + 1, cnt, subc == "run")) out(sprintf("nopull\t%s\t%d\tupbuild\n", script, CURLN), 0)
                     # An array or function holding a file set but no subcommand
                     # of its own is judged where it is used, not where it is set.
-                    if (wrap == "" && subc == "-") {
-                        nm = ""
-                        if (T[1] ~ /^[A-Za-z_][A-Za-z0-9_]*=$/ && T[2] == "(") { nm = T[1]; sub(/=$/, "", nm) }
-                        else if (T[1] ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && T[2] == "(" && T[3] == ")") nm = T[1]
-                        else if (T[1] == "function" && T[2] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) nm = T[2]
-                        else if (INFN[i] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) nm = INFN[i]
+                    # A function that hands its words to another wrapper is one too.
+                    if (subc == "-" && (wrap == "" || passes)) {
+                        nm = ""; arr = 0
+                        if (T[1] ~ /^[A-Za-z_][A-Za-z0-9_]*=$/ && T[2] == "(") { nm = T[1]; sub(/=$/, "", nm); arr = 1 }
+                        else nm = fnname(i)
+                        if (emit == "assign" && nm != "") {
+                            if (!named && cfh) { named = 1; gsub(/:/, sprintf("%c", 1), cfp); FSET = cfp }
+                            if (clr || envodd != "") bad("an env option before its call")
+                            v = nm "\t" (LDEP[i] > 0) "\t" named "\t" (arr ? 2 : 1) "\t" BAD
+                            gsub(/\t/, " ", FSET); printf "wrap\t%s\t%s\n", v, FSET
+                        }
                         if (nm != "") {
                             nwrap++; WDN[nwrap] = nm; WDL[nwrap] = i; WDC[nwrap] = (LDEP[i] > 0) ? 1 : 0
-                            WDF[nwrap] = FSET; WDB[nwrap] = BAD; WDNM[nwrap] = named
+                            WDF[nwrap] = FSET; WDB[nwrap] = BAD; WDNM[nwrap] = named; WDS[nwrap] = 0; WDT[nwrap] = (!arr && LDEP[i] <= 1)
                             defline = i
                         }
                     }
+                    if (emit == "assign") continue
                     # A call that inspects or tears down builds nothing, whatever
                     # named its files; a subcommand never read is not judged either.
                     idle = (subc ~ "^(down|ps|logs|config|version|ls|images|top|port|kill|stop|rm|" \
@@ -525,6 +702,8 @@
                         }
                     }
                     judged = idle ? 0 : 1
+                    # A sourced helper this reader could not resolve stops only a call that may build.
+                    if (wrap != "" && WSRC && BAD != "" && (idle || subc ~ /^(exec|start|restart|attach)$/)) { FSET = ""; BAD = "" }
                     # A file this reader could not resolve is a file missing from
                     # the merge, so the rest of the set is not judged either.
                     if (BAD != "") judged = 0
@@ -536,6 +715,8 @@
                     if (FSET != "" || BAD != "" || teardown) for (z = i; z <= LE[i]; z++) SEEN[z] = 1
                 }
             }
+            if (emit == "assign") exit
+            for (z = 1; z <= nlx; z++) out(sprintf("setbad\t%s\t%d\t%s\n", script, LXL[z], LXW[z]), 0)
             if (LEXOPEN) out(sprintf("setbad\t%s\t%d\ta quoted $( ) this reader never saw close\n", script, LEXOPEN), 0)
             for (z = 1; z <= nout; z++)
                 if (!OUTD[z] || !USEDDEF[OUTD[z]]) printf "%s", OUTT[z]

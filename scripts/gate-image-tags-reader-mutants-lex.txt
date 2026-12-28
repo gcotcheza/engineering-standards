@@ -1,0 +1,57 @@
+# T5 guard-deletion mutants for gate-image-tags.d/read-gate-sets.awk's lexer (cards 762, 1117 and 1254), for scripts/guard-mutants.sh.
+# Run from the repo root. guard-mutants refuses a target with no final newline, and the .awk file keeps its bytes,
+# so the line copies it into a new temp dir, adds one newline to the copy, and mutates the copy:
+#   D="$(mktemp -d)" && cp scripts/gate-image-tags.d/read-gate-sets.awk "$D"/ && printf '\n' >>"$D"/read-gate-sets.awk && MUTANT_CASE=$PWD/scripts/gate-image-tags-mutant-case.sh bash scripts/guard-mutants.sh "$D"/read-gate-sets.awk scripts/gate-image-tags-reader-mutants-lex.txt; rm -rf -- "${D:?}"
+# Each case runs one case number of the suite alone; a line that opens or closes a block is replaced, not deleted.
+arith-single-quote@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (c == q) sq = 1@@                    if (0) ;
+arith-double-quote@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (dq) continue@@
+arith-backslash@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (c == "\\") { j++; continue }@@
+arith-nested-paren@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    else if (c == "(") d++@@
+arith-needs-two-closers@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    else if (c == ")") { if (!d) return (substr(L[i], j + 1, 1) == ")"); d-- }@@                    else if (c == ")") { if (!d) return 1; d-- }
+arith-next-line@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@            for (j++; i <= NR; i++) {@@            for (j++; i <= NR; i = NR + 1) {
+arith-quoted@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                            push((substr(line, j + 2, 1) == "(" && isarith(i, j + 2)) ? "a" : "c", i)@@                            push("c", i)
+arith-code@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                        push((substr(line, j + 2, 1) == "(" && isarith(i, j + 2)) ? "a" : "c", i)@@                        push("c", i)
+arith-command@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (c == "(" && CTX[RN] == "c" && substr(line, j + 1, 1) == "(" && isarith(i, j + 1)) {@@                    if (0) {
+arith-command-checked@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (c == "(" && CTX[RN] == "c" && substr(line, j + 1, 1) == "(" && isarith(i, j + 1)) {@@                    if (c == "(" && CTX[RN] == "c" && substr(line, j + 1, 1) == "(") {
+brace-opens@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (c == "$" && substr(line, j + 1, 1) == "{") { push("b", i); m = m "CC"; j += 2; continue }@@
+brace-closes@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (CTX[RN] == "b") { if (c == "}") RN--; m = m "C"; j++; continue }@@                    if (CTX[RN] == "b") { m = m "C"; j++; continue }
+brace-holds-no-comment@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (c == "#" && CTX[RN] == "c" && (j == 1 || substr(line, j - 1, 1) ~ /[ \t;&|(]/)) {@@                    if (c == "#" && (j == 1 || substr(line, j - 1, 1) ~ /[ \t;&|(]/)) {
+shift-is-no-doc@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (substr(line, j, 2) == "<<" && CTX[RN] == "c") {@@                    if (substr(line, j, 2) == "<<") {
+paren-closes-context@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    else if (c == ")" && !ispat) { if (RD[RN]) RD[RN]--; else if (RN) RN-- }@@
+paren-depth@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 148@@                    if (c == "(") RD[RN]++@@                    if (0) ;
+doc-tabs-only-dash@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 149@@                    tok = line; if (HT[body]) sub(/^\t+/, "", tok)@@                    tok = line; sub(/^\t+/, "", tok)
+doc-dash-drops-tabs@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 149@@                    tok = line; if (HT[body]) sub(/^\t+/, "", tok)@@                    tok = line
+doc-dash-tabs-not-blanks@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 149@@                    tok = line; if (HT[body]) sub(/^\t+/, "", tok)@@                    tok = line; if (HT[body]) sub(/^[ \t]+/, "", tok)
+doc-exact-line@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 149@@                    if (tok == HD[body]) { HTICK = 0; if (++body > nh) { nh = 0; body = 0 } }@@                    if (tok ~ ("^[ \t]*" HD[body] "[ \t]*$")) { HTICK = 0; if (++body > nh) { nh = 0; body = 0 } }
+doc-queue@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 150@@                    if (tok == HD[body]) { HTICK = 0; if (++body > nh) { nh = 0; body = 0 } }@@                    if (tok == HD[body]) { HTICK = 0; nh = 0; body = 0 }
+doc-body-waits@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 150@@                if (nh && !st && !cont && CTX[RN] == "c") {@@                if (nh && !st && CTX[RN] == "c") {
+doc-body-waits-quote@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 150@@                if (nh && !st && !cont && CTX[RN] == "c") {@@                if (nh && !cont && CTX[RN] == "c") {
+doc-blank-before-word@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 150@@            while (substr(line, j, 1) ~ /[ \t]/) j++@@
+doc-word-ends@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 150@@                if (c ~ /[ \t;&|()<>]/) break@@
+doc-computed-word@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 150@@                if (c == "`" || (c == "$" && index("({[\"" q, substr(line, j + 1, 1)) && j < n)) { HB = 1; break }@@
+doc-escape@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 150@@                    HW = HW substr(line, ++j, 1)@@                    HW = HW c
+doc-quoted-escape@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 150@@                        if (c == "\"" && substr(line, k, 1) == "\\" && k < n && index("\\$`\"", substr(line, k + 1, 1))) k++@@
+doc-open-quote@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 150@@                    if (k > n) { HB = 1; break }@@                    if (k > n) break
+doc-no-word@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 150@@            if (j == from) HB = 1@@
+doc-unreadable-word@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 150@@                        if (HB) unread(i, "a here-document delimiter this reader cannot read")@@                        if (HB) ;
+doc-never-closed@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 151@@            if (nh) unread(HL[body ? body : 1], "a here-document this reader never saw close")@@
+doc-paren-close@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 151@@                            unread(i, "a here-document its $( ) may close, which bash versions read differently")@@                            ;
+doc-paren-close-in-sub@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 151@@                        if (HR[body] && index(tok, HD[body]) == 1 && index(substr(tok, length(HD[body]) + 1), ")"))@@                        if (index(tok, HD[body]) == 1 && index(substr(tok, length(HD[body]) + 1), ")"))
+doc-outlives-sub@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 151@@                        if (HR[y] != RN) unread(HL[y], "a here-document whose $( ) opens or closes before its body")@@                        ;
+context-open-at-end@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 151@@            else if (RN) unread(RL[1], "a $( ) or ${ } this reader never saw close")@@
+refusals-printed@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 151@@            for (z = 1; z <= nlx; z++) out(sprintf("setbad\t%s\t%d\t%s\n", script, LXL[z], LXW[z]), 0)@@
+ansi-quote-opens@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 152@@                    if (c == "$" && substr(line, j + 1, 1) == q) { st = 3; m = m "CS"; j += 2; continue }@@
+ansi-quote-escape@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 152@@                        if (c == "\\" && j < n) { m = m "SS"; j += 2; continue }@@
+tick-read@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 153@@                    if (c == "`") {@@                    if (0) {
+tick-unescape@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 153@@                if (c == "\\" && (index("\\$`", substr(s, j + 1, 1)) || (dq && substr(s, j + 1, 1) == "\"")) && j < n) c = substr(s, ++j, 1)@@
+tick-unescape-quote@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 153@@                if (c == "\\" && (index("\\$`", substr(s, j + 1, 1)) || (dq && substr(s, j + 1, 1) == "\"")) && j < n) c = substr(s, ++j, 1)@@                if (c == "\\" && index("\\$`", substr(s, j + 1, 1)) && j < n) c = substr(s, ++j, 1)
+tick-skips-escaped@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 153@@                    if (c == "\\") k++@@                    if (0) ;
+tick-middle-lines@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 153@@            for (z = i + 1; z < e; z++) L[z] = unescape(L[z], dq)@@
+tick-blank-before-close@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 153@@                : unescape(substr(L[e], 1, k - 1), dq)) " )" substr(L[e], k + 1)@@                : unescape(substr(L[e], 1, k - 1), dq)) ")" substr(L[e], k + 1)
+tick-never-closed@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 154@@                        unread(i, "a backtick this reader never saw close")@@
+tick-comment@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 154@@                        for (y = 1; y <= RN; y++) if (RB[y] == i) unread(i, "a comment inside backticks, which ends where they close")@@
+tick-body@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 154@@                unread(i, "a call in backticks inside a here-document, which this reader does not read")@@                ;
+tick-body-quoted@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 154@@                        if (!HX[body]) bodyticks(line, i)@@                        bodyticks(line, i)
+tick-body-escaped@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 154@@                if (c == "\\") { if (HTICK) seg = seg substr(s, j, 2); j++; continue }@@
+tick-body-dc@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 154@@            if (seg ~ /docker|compose|COMPOSE_FILE|(^|[^A-Za-z0-9_])dc[ \t]/)@@            if (seg ~ /docker|compose|COMPOSE_FILE/)
+tick-body-each-doc@@bash "$MUTANT_CASE" gate-image-tags.d/read-gate-sets.awk 154@@                    if (tok == HD[body]) { HTICK = 0; if (++body > nh) { nh = 0; body = 0 } }@@                    if (tok == HD[body]) { if (++body > nh) { nh = 0; body = 0 } }

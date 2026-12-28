@@ -17,6 +17,9 @@
 # and any line naming `docker compose` that yielded no call at all. A named
 # teardown or inspection (down, ps, logs, …) builds nothing, so an unread
 # COMPOSE_FILE above it is not printed; a call that builds or runs still is.
+# Here-documents, arithmetic and backticks are read as bash reads them, and a
+# script holding one this reader cannot follow is refused at that line. A compose
+# helper (dc, compose) is read from the file a gate sources, or its build refused.
 #
 # A pinned third-party image (postgres:18-alpine) is shared on purpose and is
 # never a finding — only a tag something here builds can be overwritten. The
@@ -234,6 +237,8 @@ scan_sources() {
         if sp="$(resolve_sourced "${raw}" "${dir}" "${pin}")"; then
             read_gate_sets "${sp}" "${sp#"${ROOT}"/}" '' '' "${ROOT}" '' '' assign >"${ASG}"
             awk -F'\t' -v ln="${use}" -f /srv/engineering-standards/scripts/gate-image-tags.d/tag-sourced-assignments.awk "${ASG}" >>"${PRE}"
+            # A sourced file read only in part may set COMPOSE_FILE where the reader lost it.
+            if [ -z "${SRCBAD}" ] && grep -qx asgbad "${ASG}"; then SRCBAD="${use}:${raw}"; fi
             scan_sources "${sp}" "${use}" "$((depth + 1))"
         elif [ -z "${SRCBAD}" ]; then
             SRCBAD="${use}:${raw}"

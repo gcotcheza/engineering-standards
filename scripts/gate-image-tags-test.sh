@@ -6,6 +6,7 @@
 #   scripts/gate-image-tags-test.sh
 #   GATE_IMAGE_TAGS_SH=/tmp/mutant.sh scripts/gate-image-tags-test.sh   the red proofs
 #   GATE_IMAGE_TAGS_ONLY=pull scripts/gate-image-tags-test.sh            cases 89-106 alone
+#   GATE_IMAGE_TAGS_ONLY=reader scripts/gate-image-tags-test.sh          cases 148-156 alone (or one: =148)
 # The root-exec guard pins the own-dir root below only under spelled-out set flags, its name written bare once,
 # and reads the check only while this file never names the Laravel CLI (cases 87/88).
 set -u -o pipefail
@@ -208,6 +209,179 @@ pull_cases() {
         equals  "case 104: [${d}] exit code" "${RC}" 2
     done
 }
+
+# --- 148-156. cards 761, 762, 1254 and 1838: what the line reader reads as bash does, or refuses
+# $1 case, $2 project, $3 the e2e.sh text, $4 prod|ok|note|unread, $5 the line, $6 the unread reason,
+# $7 the text of a scripts/lib/gate/e2e-env.sh the fixture may source
+reader_only() { case "${GATE_IMAGE_TAGS_ONLY:-reader}" in reader|"$1") return 0 ;; *) return 1 ;; esac; }
+reader_case() {
+    reader_only "$1" || return 0
+    service "$2" docker-compose.yml    'x/app:latest' build
+    service "$2" docker-compose.ci.yml 'x/app:ci' build
+    gate_script "$2" e2e.sh "$3"
+    [ -z "${7:-}" ] || { mkdir -p "${WORK}/$2/scripts/lib/gate"; printf '%s\n' "$7" >"${WORK}/$2/scripts/lib/gate/e2e-env.sh"; }
+    run "$2"
+    case "$4" in
+        prod)
+            matches "case $1: $2 builds the production tag" "${OUT}" \
+                "FAIL .*: the gate run at scripts/e2e\\.sh:$5 builds image tag x/app:latest"
+            equals  "case $1: $2 exit code" "${RC}" 1 ;;
+        unread)
+            matches "case $1: $2 is refused, and says why" "${OUT}" "unread -f values: .*$6 in scripts/e2e\\.sh:$5(;|\$)"
+            equals  "case $1: $2 exit code" "${RC}" 1 ;;
+        note)
+            matches "case $1: $2 builds without --pull, and says so" "${OUT}" "^NOTE: .*: scripts/e2e\\.sh:$5 builds without --pull, "
+            equals  "case $1: $2 exit code" "${RC}" 0 ;;
+        ok)
+            matches "case $1: $2 passes" "${OUT}" '^ok '
+            lacks   "case $1: $2 has nothing refused, unjudged or unpulled" "${OUT}" '^(FAIL|NOTE)|unread -f|unjudged calls|^awk'
+            [ -z "${5:-}" ] || matches "case $1: $2 is judged at line $5" "${OUT}" "gate runs: .*\\(scripts/e2e\\.sh:$5, [-A-Za-z_]+\\) builds x/app:ci"
+            equals  "case $1: $2 exit code" "${RC}" 0 ;;
+    esac
+}
+PROD='docker compose -f docker-compose.yml build --pull app'
+GATE='docker compose -f docker-compose.ci.yml build --pull app'
+# shellcheck disable=SC2016,SC2006  # the fixtures are scripts, not this one's expansion
+reader_cases() {
+    # 148: << inside arithmetic or ${ } shifts; a $(( that is a subshell still holds here-documents.
+    reader_case 148 shiftsub $'x=$((a<<b))\n'"${PROD}" prod 2
+    reader_case 148 shiftsubok $'x=$((a<<b))\n'"${GATE}" ok 2
+    reader_case 148 shiftcmd $'(( a<<b ))\n'"${PROD}" prod 2
+    reader_case 148 shiftquoted $'echo "$((a<<b))"\n'"${PROD}" prod 2
+    reader_case 148 shiftbrace $'echo ${x:0:a<<b}\n'"${PROD}" prod 2
+    reader_case 148 bracehash $'echo ${x:- #}\n'"${GATE}" ok 2
+    reader_case 148 shiftlines $'x=$(( (a)\n  <<b ))\n'"${PROD}" prod 3
+    reader_case 148 shiftparen $'x=$(( ")" + \')\' + \\) <<b ))\n'"${PROD}" prod 2
+    reader_case 148 subshelldoc $'x=$((cat <<EOF) | cat\n'"${PROD}"$'\nEOF\n)' ok
+    reader_case 148 subshellcmd $'((cat <<EOF) | cat\n'"${PROD}"$'\nEOF\n)' ok
+    reader_case 148 docinshift $'x=$(( $(cat <<EOF\n'"${PROD}"$'\nEOF\n) + 1 ))' ok
+    reader_case 148 docinbrace $'x=${y:-$(cat <<EOF\n'"${PROD}"$'\nEOF\n)}' ok
+
+    # 149: only the exact delimiter closes a here-document, and only <<- drops tabs.
+    reader_case 149 indented $'cat <<EOF\n  EOF\n'"${PROD}"$'\nEOF' ok
+    reader_case 149 tabbed $'cat <<EOF\n\tEOF\n'"${PROD}"$'\nEOF' ok
+    reader_case 149 trailing $'cat <<EOF\nEOF \n'"${PROD}"$'\nEOF' ok
+    reader_case 149 exact $'cat <<EOF\n  EOF\nEOF\n'"${PROD}" prod 4
+    reader_case 149 dashtab $'cat <<-EOF\n\t\tEOF\n'"${PROD}" prod 3
+    reader_case 149 dashblank $'cat <<-EOF\n  EOF\n'"${PROD}"$'\n\tEOF' ok
+
+    # 150: a delimiter is a shell word; bodies follow the line that ends the command, in order.
+    reader_case 150 spaced $'cat <<"END OF"\n'"${PROD}"$'\nEND OF' ok
+    reader_case 150 spacedend $'cat <<\'END OF\'\nx\nEND OF\n'"${PROD}" prod 4
+    reader_case 150 hyphen $'cat <<EOF-1\nEOF\n'"${PROD}"$'\nEOF-1' ok
+    reader_case 150 digit $'cat << 2\n'"${PROD}"$'\n2' ok
+    reader_case 150 escaped $'cat <<E\\OF\nx\nEOF\n'"${PROD}" prod 4
+    reader_case 150 quotesc $'cat <<"a\\"b"\nx\na"b\n'"${GATE}" ok 4
+    reader_case 150 twodocs $'cat <<A - 3<<B\nB\n'"${PROD}"$'\nA\n'"${PROD}"$'\nB' ok
+    reader_case 150 continued $'cat <<EOF && \\\n'"${PROD}"$'\nx\nEOF' prod 1
+    reader_case 150 quotespan $'cat <<EOF - "/dev/null\nx"; '"${PROD}"$'\nx\nEOF' prod 2
+    reader_case 150 computed $'cat <<E$(x)\nx\nE$(x)\n'"${GATE}" unread 1 'a here-document delimiter this reader cannot read'
+    reader_case 150 noword $'cat <<\n'"${GATE}" unread 1 'a here-document delimiter this reader cannot read'
+    reader_case 150 openquote $'cat <<E\'OF\n'"${GATE}" unread 1 'a here-document delimiter this reader cannot read'
+
+    # 151: what never closes, or closes where bash versions differ, is refused and not passed.
+    reader_case 151 neverclosed $'cat <<EOF\n'"${PROD}" unread 1 'a here-document this reader never saw close'
+    reader_case 151 closed $'cat <<EOF\n'"${PROD}"$'\nEOF' ok
+    reader_case 151 lastline 'cat <<EOF \' unread 1 'a here-document this reader never saw close'
+    reader_case 151 parenclosed $'x=$(cat <<EOF\nhi\nEOF)\n'"${PROD}"$'\nEOF\n)' unread 3 'a here-document its \$\( \) may close, which bash versions read differently'
+    reader_case 151 parenplain $'cat <<EOF\nEOF)\nEOF\n'"${GATE}" ok 4
+    reader_case 151 outlived $'x=$(cat <<EOF)\n'"${PROD}"$'\nEOF' unread 1 'a here-document whose \$\( \) opens or closes before its body'
+    reader_case 151 openbrace $'echo ${x\n'"${GATE}" unread 1 'a \$\( \) or \$\{ \} this reader never saw close'
+
+    # 152: in $'"'"'…'"'"' a backslash escapes a quote.
+    reader_case 152 ansiquote "x=\$'it\\'s'"$'\n'"${PROD}"$'\necho \'x\'' prod 2
+    reader_case 152 ansiquoteok "x=\$'it\\'s'"$'\n'"${GATE}"$'\necho \'x\'' ok 2
+
+    # 153: a backtick substitution is read as $( ) is, nested ones too.
+    reader_case 153 tick "x=\`${PROD}\`" prod 1
+    reader_case 153 tickok "x=\`${GATE}\`" ok 1
+    reader_case 153 tickquoted "echo \"\`${PROD}\`\"" prod 1
+    reader_case 153 tickquotedok "echo \"\`${GATE}\`\"" ok 1
+    reader_case 153 ticknested "x=\`echo \\\`${PROD}\\\`\`" prod 1
+    reader_case 153 ticknestedok "x=\`echo \\\`${GATE}\\\`\`" ok 1
+    reader_case 153 tickescquote "echo \"\`echo \\\" # \\\"; ${GATE}\`\"" ok 1
+    reader_case 153 ticklines $'x=`echo \\`echo a\\`\necho \\`'"${PROD}"$'\\`\necho \\`echo c\\`\n`' prod 1
+    reader_case 153 tickfile 'x=`COMPOSE_FILE=docker-compose.yml docker compose build --pull app`' prod 1
+    reader_case 153 tickfileok 'x=`COMPOSE_FILE=docker-compose.ci.yml docker compose build --pull app`' ok 1
+    reader_case 153 tickparen $'x=`(cat <<EOF\n'"${PROD}"$'\nEOF\n)`' ok
+    reader_case 153 tickbackslash $'x=`echo \\\\`\n'"${GATE}" ok 2
+    reader_case 153 tickprose "echo 'run \`x' \"\\\`y\" \\\`z # \`"$'\n'"${GATE}" ok 2
+
+    # 154: a backtick shape the reader cannot follow is refused.
+    reader_case 154 tickopen "x=\`${GATE}" unread 1 'a backtick this reader never saw close'
+    reader_case 154 tickcomment "x=\`true # c\`; ${GATE}" unread 1 'a comment inside backticks, which ends where they close'
+    reader_case 154 tickcommentok "x=\`true\`; ${GATE} # c" ok 1
+    reader_case 154 tickbody $'cat <<EOF\n`echo\n'"${PROD}"$'`\nEOF' unread 3 'a call in backticks inside a here-document, which this reader does not read'
+    reader_case 154 tickbodydc $'cat <<EOF\n`dc build`\nEOF' unread 2 'a call in backticks inside a here-document, which this reader does not read'
+    reader_case 154 tickbodytwo $'cat <<EOF\na lone ` here\nEOF\ncat <<EOF\nsee docker\nEOF' ok
+    reader_case 154 tickbodyquoted $'cat <<\'EOF\'\n`'"${PROD}"$'`\nEOF' ok
+    reader_case 154 tickbodyescaped $'cat <<EOF\n\\`'"${PROD}"$'\\` `ls`\nEOF' ok
+
+    # 155: a compose helper is read from the file that defines it, or its build is refused.
+    local src='. "$(dirname "$0")/lib/gate/e2e-env.sh"'
+    local env='E2E_FILE="${ROOT}/docker-compose.ci.yml"
+dc() { docker compose -p "${E2E_PROJECT}" -f "${E2E_FILE}" "$@"; }'
+    local none='a build through dc, which nothing read above this line defines as a compose call'
+    local root='ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+'
+    reader_case 155 libnopull "${root}${src}"$'\ndc build app' note 3 '' "${env}"
+    reader_case 155 libpull "${root}${src}"$'\ndc build --pull app' ok 3 '' "${env}"
+    reader_case 155 libprod "${root}${src}"$'\ndc build --pull app' prod 3 '' "${env/.ci/}"
+    reader_case 155 libtwodeep "${src}"$'\ndc build app' note 2 '' 'dc() {
+    docker compose -f docker-compose.ci.yml "$@"
+}'
+    reader_case 155 libsetafter "${root}${src}"$'\nE2E_FILE=docker-compose.yml\ndc build --pull app' prod 4 '' "${env}"
+    reader_case 155 libarray "${src}"$'\nF=docker-compose.ci.yml\n"${DC[@]}" build --pull app' prod 3 '' 'F=docker-compose.yml
+DC=(docker compose -f "${F}")'
+    reader_case 155 libchain "${src}"$'\ndc build app' note 2 '' 'DC=(docker compose -f docker-compose.ci.yml)
+dc() { "${DC[@]}" "$@"; }'
+    reader_case 155 ownchain $'DC=(docker compose -f docker-compose.yml)\ndc() { "${DC[@]}" "$@"; }\ndc build --pull app' prod 3
+    reader_case 155 libprefix "${src}"$'\ndc build --pull app' ok 2 '' 'dc() { COMPOSE_FILE=docker-compose.ci.yml docker compose "$@"; }'
+    reader_case 155 libenv "${src}"$'\ndc build --pull app' unread 2 'an env option before its call' 'dc() { env -i docker compose -f docker-compose.ci.yml "$@"; }'
+    reader_case 155 libarrword "${src}"$'\ndc build --pull app' unread 2 'an array word among its compose options' 'dc() { docker compose -f docker-compose.ci.yml --profile "${X[@]}" "$@"; }'
+    reader_case 155 libunread "${src}"$'\ndc build --pull app' unread 2 '"\$\{E2E_DIR\}/docker-compose.ci.yml" \(under a directory only the environment names\)' \
+        'dc() { docker compose -f "${E2E_DIR}/docker-compose.ci.yml" "$@"; }'
+    reader_case 155 libunreadexec "${src}"$'\ndc exec -T app true\ndc down' ok '' '' 'dc() { docker compose -f "${E2E_DIR}/docker-compose.ci.yml" "$@"; }'
+    reader_case 155 libreplaced "${src}"$'\ndc() { docker compose -f docker-compose.ci.yml "$@"; }\ndc build --pull app' ok 3 '' 'dc() { docker compose -f docker-compose.yml "$@"; }'
+    reader_case 155 libmaybe "${src}"$'\nif [ -n "${X}" ]; then\ndc() { docker compose -f docker-compose.ci.yml "$@"; }\nfi\ndc build --pull app' \
+        unread 5 'dc \(more than one file set is possible above this line\)' 'dc() { docker compose -f docker-compose.yml "$@"; }'
+    reader_case 155 libopendoc "${src}"$'\ndocker compose build --pull app' unread 2 'COMPOSE_FILE, which .*e2e-env\.sh \(sourced at line 1\) may set' $'cat <<EOF\nCOMPOSE_FILE=x'
+    reader_case 155 undefined 'dc build --pull app' unread 1 "${none}"
+    reader_case 155 undefinedup 'dc --profile e2e up -d --build' unread 1 "${none}"
+    reader_case 155 undefinedfile 'dc -f docker-compose.ci.yml build --pull' unread 1 "${none}"
+    reader_case 155 undefinedidle $'dc up -d\ndc exec app npm run build\necho dc build\nabc build\nmake X=1 dc build' ok
+    reader_case 155 ownbuild $'compose() { docker compose -f docker-compose.ci.yml build --pull "$1"; }\ncompose build' ok 1
+    reader_case 155 libenvodd "${src}"$'\ndc build --pull app' unread 2 'an env option before its call' 'dc() { env --chdir=x docker compose -f docker-compose.ci.yml "$@"; }'
+    reader_case 155 afterif "${src}"$'\nif dc build a; then :; elif ! dc build b; then :; fi\nwhile dc build c; do :; done\nuntil dc build d; do :; done\ntime dc build e' note 5 '' "${env/\$\{ROOT\}\//}"
+    ! reader_only 155 || matches 'case 155: afterif has five builds, one after each keyword' "${OUT}" '^  builds without pull: 5$'
+    reader_case 155 afterassign "${src}"$'\nA=1 B=2 dc build app' note 2 '' "${env/\$\{ROOT\}\//}"
+
+    # 156: a deploy lib seam name written in pieces is still a write (card 761).
+    reader_only 156 || return 0
+    local n=0 want text
+    while IFS='|' read -r want text; do
+        n=$((n + 1))
+        printf '%b\n' "${text}" >"${WORK}/seam.sh"
+        BLOCK='' awk -v helper=0 -f "${SCRIPT_DIR}/gate-image-tags.d/deploy-lib-reads-only.awk" "${WORK}/seam.sh"; RC=$?
+        equals "case 156.${n}: [${text}] exit code" "${RC}" "${want}"
+    done <<'SEAMS'
+1|eval DEPLOY\\_LIB_HARNESS=deploy-lib-test
+1|declare "DEPLOY_"'LIB'=scripts/vendor
+1|declare $'DEPLOY_'LIB=scripts/vendor
+1|eval DEPLOY$1_LIB=scripts/vendor
+1|eval DEPLOY${1}_LIB$@_HARNESS=x
+1|DEPLOY_\\\nLIB=scripts/vendor
+1|x=1 \\\nDEPLOY_LIB_\\\nHARNESS=x
+1|# a comment\\\nDEPLOY\\\n_LIB=scripts/vendor
+1|echo a\\\\\nDEPLOY\\\n_LIB=scripts/vendor
+1|DEPLOY\\_LIB=scripts/vendor \\
+0|. "$DEPLOY_LIB/files.sh"
+0|. "${DEPLOY_LIB}"/files.sh \\\n  "$1"
+0|DEPLOY\\_LIB_DIR=x MY_"DEPLOY"_LIB=y
+0|DEPLOY \\\n_LIB=x
+0|DEPLOY\\\\\n_LIB=x
+SEAMS
+}
 finish() {
     if [ "${fails}" -eq 0 ]; then
         printf 'gate-image-tags-test: all checks passed\n'
@@ -218,6 +392,8 @@ finish() {
 }
 # GATE_IMAGE_TAGS_ONLY=pull runs cases 89-106 alone, so a mutant table of them fits one call.
 [ "${GATE_IMAGE_TAGS_ONLY:-}" != pull ] || { pull_cases; finish; }
+# reader runs cases 148-156 alone, and one of those numbers that case alone.
+case "${GATE_IMAGE_TAGS_ONLY:-}" in reader|14[89]|15[0-6]) reader_cases; finish ;; esac
 
 # --- 1. one tag built by the gate and run in production -> FAIL ----------------
 service shared docker-compose.e2e.yml 'demo/app:latest' build
@@ -1566,6 +1742,8 @@ followed 81d 'a DEPLOY_LIB_CLONE write leaves DEPLOY_LIB pinned, so the lib is f
 seam_case e 'true' "${PIN_SRC}"'
 echo "${DEPLOY_LIB_HARNESS}"'
 followed 81e 'a plain read of a seam name is not a write' 5
+seam_case f 'eval DEPLOY\_LIB_HARNESS=deploy-lib-test' "${PIN_SRC}"
+unread 81f 'a seam name written in pieces unjudges the lib line'
 
 # --- 82. a here-string is not a heredoc -> the build below it is still judged --
 service hstr docker-compose.yml 'x/app:latest' build
@@ -2313,4 +2491,5 @@ else
 fi
 
 pull_cases
+reader_cases
 finish
