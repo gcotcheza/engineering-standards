@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026-12-28 — gate-image-tags reads here-documents, shifts, backticks and sourced compose helpers as bash does, or refuses (the standard and the deploy lib are unchanged; VERSION is not bumped)
+**Cards 761, 762 (1117 folded in), 1254 and 1838.** A gate script could hold a build of the production tag that
+the check never saw, because it misread the text around it. It now reads these shapes the way bash does:
+`<<` inside arithmetic, `${ }`, `$[ ]` or an array subscript `a[ ]` bash surely reads is a shift and not a
+here-document (148, 158, 162); a case pattern's `)` closes no `$( )`, also after `if`, `while`, `until`, `!`, `time` and `coproc` (148,
+157); a here-document ends at its closing line once bash has joined body lines ending in a backslash (149, 158);
+its delimiter may be any shell word, and several on one line are read in order (150); `\'` inside `$'…'` ends
+nothing (152); `$$` is one word, and a quote inside a double-quoted `${ }` is that `${ }`'s own (162); and a command in backticks is read as one in `$( )` is (153). A compose helper such as `dc` is read
+from the file the gate sources, so its files and its missing `--pull` are now seen, also when it is defined below
+the function that calls it (155, 159). An array made by `readonly`, `declare -a` or `local -a`, or in a one-line
+function, is read as that array, and a copy `X=("${Y[@]}")` of a list the same file fills holds its files (162).
+A whole copy of a list only a sourced file fills is not judged, and the check prints `lane command not judged`
+with its line (162; the gap stays open on card 1844). Under two possible file sets for such a list, a tear-down
+or inspection written out passes, as under an unread `COMPOSE_FILE` (162). What it cannot follow is refused at that line, with the reason:
+- a here-document, `$( )`, `${ }`, `$[ ]` or `a[ ]` never closed (151, 158);
+- a body line inside `$( )` that starts with its here-document's delimiter and holds a `)` later on the line,
+  such as `SQL_MODE=max(1)` under `<<SQL`, because bash versions end such a body differently (151, 162);
+- an `a[ ]` bash may read as a plain word, holding `<<`, a comment, `(` or `)`, or running past its line (162);
+- a quote never closed (158);
+- a backtick it cannot follow, or one in a here-document that names a compose call or helper (154, 158);
+- a sourced file it reads only in part, before a call that may build (159);
+- a helper whose files depend on run order: set by the call's prefix, by two files, or defined twice or after
+  `&&`/`||` (159);
+- a build written out through a compose-like name that nothing read above it defines, however it is quoted or
+  spelled (155, 160, 162);
+- a build through a compose call held in a string, run as a command; the message says to write the call out or
+  keep it in an array (160, 162);
+- a copy with words added of a list only a sourced file fills (162).
+
+An app whose gate does one of these goes red until it is written plainly. An awk that stops part way now makes
+the check exit 2 instead of passing (161). A deploy lib setting whose name is written in pieces, such as
+`DEPLOY\_LIB_HARNESS`, counts as written (156 and 81f). What is still not read is listed in the decision:
+`t9-reader-follows-bash-or-refuses`.
+
 ## 2026-12-14 — the deploy lib gives an app's job its opening lines (deploy-lib VERSION 2026-12-14; the standard is unchanged and VERSION is not bumped)
 **Card 1924.** `summary.sh` gains `deploy_job_preamble <root> <clock> <deadline>`: set -e, pipefail, the cd,
 the TOO LATE freshness line when a deadline is set, `deploy_git_bounded` verbatim and `DEPLOY_GIT_TIMEOUT`.
@@ -7,6 +41,25 @@ Ghie Writes' deploy-test had to `eval` a sed extract of its `deploy_job` to chec
 production's root guard refuses; an app's job now calls the function and its test calls it directly. The
 byte-for-byte cases are section 10 of `scripts/lib/deploy/test.sh`. Nothing new is exported. Every header is
 re-stamped for the new lib VERSION. Decision: `deploy-job-preamble`.
+
+## 2026-12-12 — gate-image-tags counts COMPOSE_FILE only from a plain top-level line (the standard and the deploy lib are unchanged; VERSION is not bumped)
+**Card 1256** (personal-vps's #100 reviews, ruled by the advisor and personal-vps). `COMPOSE_FILE` counts as set
+for a compose call only when a plain top-level line above it assigns it: `COMPOSE_FILE=v`, `export COMPOSE_FILE=v`
+(quoted or not; orbit's line is case 121), or `COMPOSE_FILE=v` followed by a top-level `export COMPOSE_FILE`
+(cases 120-122). Any other line that assigns, exports, unsets or declares it above the call (inside a function,
+`{ }`, `( )`, if, case or loop, in a pipeline or background job, joined to another line, behind `&&` or `||`, or
+sharing its line) makes the call unread, and an unread build is refused (cases 108-109, 112-119, 124-137,
+including K-main-function and K2-brace-group, which counted as set before). A call inside a function or block
+is also refused by any line naming it below, plain or not, with its own message (cases 138, 146), and a `-f`
+variable set in the pipe after a heredoc is not read (case 142). Block keywords count only unquoted and where a
+command starts, so `echo done`, a `fi` continued by a backslash and a `done` inside a multi-line string close
+nothing (cases 123, 136, 143). Any `eval` or `env -S`, or a `$'…'`/`$"…"` command word, makes the calls
+below unread, whatever its line says (case 74.1 now names that reason) (cases 144-145), and an unread `-f "${COMPOSE_FILE}"` names why (case 147). An env long option other than
+`--ignore-environment`, `--unset` or `--` makes the call unread (cases 126, 130, 144). Sourced files and computed
+names stay open limits, named in the decision. A compose call with no subcommand in a multi-line function is a
+wrapper judged where it is used (case 141; pv's app gate shapes are cases 139-141). A `case` straight after a
+case pattern's `)` inside `"$( … )"` now counts (case 110, pv's v8_multiline_case_call), and an assignment later
+on the call's own line no longer counts for it (case 111). Decision: `t9-conditional-export-may-be-unset`.
 
 ## 2026-12-04 — W11: held items are repeated only in replies to Ghie (VERSION 2026-12-04)
 **Card 1678** (Ghie, 2026-12-04, relayed by the advisor). W11's check told a holding session to open every
@@ -89,7 +142,7 @@ Decision: `security-fix-rides-in-round-pr`.
 quotes, so the quote closed at `"$("`, `${DOWN[@]}` was read as code split on its braces, and the call came out
 with no subcommand, refused as unread under the sourced file. A `$(` inside double quotes is now code until its
 own `)` (a nested `( )` counted, a `(` inside `${ }` and a case pattern's `)` not, at any depth; `case` and
-`esac` count only where a command starts), then the string is quoted again; one never closed is refused as
+`esac` count where a command starts and, since card 1256, straight after a case pattern's `)`), then the string is quoted again; one never closed is refused as
 unread. The call inside is read like any other: a teardown passes, a build there is judged (cases 48e–48g,
 48i, 48j, 48m).
 **A false allow closed, older than this change.** A `COMPOSE_FILE` set as one command's prefix

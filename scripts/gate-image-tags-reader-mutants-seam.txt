@@ -1,0 +1,13 @@
+# T5 guard-deletion mutants for gate-image-tags.d/deploy-lib-reads-only.awk (card 761), for scripts/guard-mutants.sh.
+# Run it the way gate-image-tags-reader-mutants-lex.txt says, with this table's name and that .awk file.
+seam-pieces@@bash "$MUTANT_CASE" gate-image-tags.d/deploy-lib-reads-only.awk 156@@        function whole(t) { gsub(/\$?["']|\\|\$([0-9@*]|\{[0-9@*]\})/, "", t); return t }@@        function whole(t) { return t }
+seam-quotes@@bash "$MUTANT_CASE" gate-image-tags.d/deploy-lib-reads-only.awk 156@@        function whole(t) { gsub(/\$?["']|\\|\$([0-9@*]|\{[0-9@*]\})/, "", t); return t }@@        function whole(t) { gsub(/\\|\$([0-9@*]|\{[0-9@*]\})/, "", t); return t }
+seam-dollar-quote@@bash "$MUTANT_CASE" gate-image-tags.d/deploy-lib-reads-only.awk 156@@        function whole(t) { gsub(/\$?["']|\\|\$([0-9@*]|\{[0-9@*]\})/, "", t); return t }@@        function whole(t) { gsub(/["']|\\|\$([0-9@*]|\{[0-9@*]\})/, "", t); return t }
+seam-backslash@@bash "$MUTANT_CASE" gate-image-tags.d/deploy-lib-reads-only.awk 156@@        function whole(t) { gsub(/\$?["']|\\|\$([0-9@*]|\{[0-9@*]\})/, "", t); return t }@@        function whole(t) { gsub(/\$?["']|\$([0-9@*]|\{[0-9@*]\})/, "", t); return t }
+seam-digit@@bash "$MUTANT_CASE" gate-image-tags.d/deploy-lib-reads-only.awk 156@@        function whole(t) { gsub(/\$?["']|\\|\$([0-9@*]|\{[0-9@*]\})/, "", t); return t }@@        function whole(t) { gsub(/\$?["']|\\|\$\{[0-9@*]\}/, "", t); return t }
+seam-braced-digit@@bash "$MUTANT_CASE" gate-image-tags.d/deploy-lib-reads-only.awk 156@@        function whole(t) { gsub(/\$?["']|\\|\$([0-9@*]|\{[0-9@*]\})/, "", t); return t }@@        function whole(t) { gsub(/\$?["']|\\|\$[0-9@*]/, "", t); return t }
+seam-joined-lines@@bash "$MUTANT_CASE" gate-image-tags.d/deploy-lib-reads-only.awk 156@@            for (y = 1; y <= nj; y++) J[y] = J[y] t@@
+seam-each-start@@bash "$MUTANT_CASE" gate-image-tags.d/deploy-lib-reads-only.awk 156@@            J[++nj] = t@@            if (!nj) J[++nj] = t
+seam-odd-backslash@@bash "$MUTANT_CASE" gate-image-tags.d/deploy-lib-reads-only.awk 156@@            t = $0; match(t, /\\*$/); more = RLENGTH % 2@@            t = $0; match(t, /\\*$/); more = (RLENGTH > 0)
+seam-file-end@@bash "$MUTANT_CASE" gate-image-tags.d/deploy-lib-reads-only.awk 156@@        END { flush(); exit bad || k <= n }@@        END { exit bad || k <= n }
+seam-line-as-written@@bash "$MUTANT_CASE" gate-image-tags.d/deploy-lib-reads-only.awk 156@@            scan($0)@@
