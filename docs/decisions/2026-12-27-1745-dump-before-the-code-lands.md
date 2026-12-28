@@ -8,7 +8,9 @@ Every app passes the same values: the folder `/var/backups/db-predeploy/<app>`, 
 
 These copies do not go off the box; the nightly dump already does. They exist to undo a deploy, and nothing else.
 
-A dump is skipped only when two proofs hold: the merge touches none of the paths the app names (its migrations folder and `composer.lock`, since a package can ship a migration), and the app's own status command exits 0 on the live code. The status command alone cannot see files that have not landed yet. A named path that the merge commit does not have means a dump, so a typo is never read as "nothing changed".
+A dump is skipped only when two proofs hold: the merge touches none of the paths the app names (its migrations folder, `composer.lock`, since a package can ship a migration, and the compose files production starts from), and the app's own status command exits 0 on the live code. The status command alone cannot see files that have not landed yet. A named path that the merge commit does not have means a dump, so a typo is never read as "nothing changed".
+
+A new database image rewrites or reads the data files without any migration, so a merge that changes it is never skipped. The library does not read the image out of the compose file: any change to a named compose file means a dump, and a call that names no compose file at all means a dump too. The cost is a dump now and then for a change to another service. The library cannot tell the right compose file from a wrong one, such as Sail's `compose.yaml` next to production's `docker-compose.yml`. So each app's round names every compose file its deploy uses, and also the Dockerfile where the database image is built rather than pulled.
 
 An app calls it in one form: `deploy_dump_skippable … || deploy_dump … || exit 1`. `deploy_dump_skippable` exits 0 only when a skip is proved and 1 for every doubt, such as a git error. A function that was not carried into the job exits 127, so that too ends in a dump or in a stopped deploy, never in a skip. The status command is an external command with 60 seconds to answer. A shell function there fails, which means a dump.
 

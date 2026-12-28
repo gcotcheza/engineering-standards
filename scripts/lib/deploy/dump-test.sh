@@ -39,6 +39,7 @@ case "$MODE:$*" in
     git-slow:*) exec sleep 20 ;;
     tree-fails:*ls-tree*) echo 'fatal: not a tree object' >&2; exit 128 ;;
     no-lock:*ls-tree*composer.lock) ;;
+    image:*' diff '*docker-compose.yml*) echo docker-compose.yml ;;
     *ls-tree*) printf '%s\n' "${!#}" ;;
 esac
 EOF
@@ -137,7 +138,7 @@ dumped() {  # dumped WHAT: exit 0, one new dump of mode 0600, no partial and no 
 
 # --- the sections ---------------------------------------------------------------
 section_skippable() {
-    local before=aaa merge=bbb paths='database/migrations composer.lock' git='git -C /srv/x' name
+    local before=aaa merge=bbb paths='database/migrations composer.lock docker-compose.yml' git='git -C /srv/x' name
     ask() { run deploy_dump_skippable "${git}" "${before}" "${merge}" "${paths}" "$@"; }
     must_dump() {
         equals "skippable: $1: exit" "${RC}" 1
@@ -146,12 +147,13 @@ section_skippable() {
     }
     may_skip() {
         equals "skippable: $1: exit" "${RC}" 0
-        equals "skippable: $1: output" "${OUT}" 'database dump skipped: the merge changes none of [database/migrations composer.lock] and no migration is pending'
+        equals "skippable: $1: output" "${OUT}" 'database dump skipped: the merge changes none of [database/migrations composer.lock docker-compose.yml] and no migration is pending'
     }
     fresh skippable; ask true; may_skip 'both proofs hold'
-    equals 'skippable: the git calls' "$(cat "${CASE}/git-argv")" '-C /srv/x diff --no-ext-diff --no-renames --name-only aaa bbb -- database/migrations composer.lock
+    equals 'skippable: the git calls' "$(cat "${CASE}/git-argv")" '-C /srv/x diff --no-ext-diff --no-renames --name-only aaa bbb -- database/migrations composer.lock docker-compose.yml
 -C /srv/x ls-tree --name-only bbb -- database/migrations
--C /srv/x ls-tree --name-only bbb -- composer.lock'
+-C /srv/x ls-tree --name-only bbb -- composer.lock
+-C /srv/x ls-tree --name-only bbb -- docker-compose.yml'
     fresh strict; OPTS='set -euo pipefail;'; ask true; may_skip 'under set -euo pipefail'
     fresh ifs; echo 'IFS=:' >"${CASE}/fakes.sh"; ask true; may_skip 'a caller with its own IFS'
     for name in IFS before merge git paths path n o e wo we rc DEPLOY_GIT_OUT DEPLOY_GIT_ERR DEPLOY_GIT_STDERR; do
@@ -169,11 +171,20 @@ section_skippable() {
     fresh before; before=''; ask true; must_dump 'no live commit' 'the live commit or the merge commit is not known'; before=aaa
     fresh merge; merge=''; ask true; must_dump 'no merge commit' 'the live commit or the merge commit is not known'; merge=bbb
     fresh paths; paths=$' \n'; ask true; must_dump 'no paths' 'no migration paths were named'
-    paths=$'database/migrations\ncomposer.lock'; ask true
-    contains 'skippable: paths on two lines all reach git' "$(cat "${CASE}/git-argv")" '-- database/migrations composer.lock'
-    : >"${CASE}/m1"; paths='m*'; ask true
+    paths=$'database/migrations\ncomposer.lock\ndocker-compose.yml'; ask true
+    contains 'skippable: paths on three lines all reach git' "$(cat "${CASE}/git-argv")" '-- database/migrations composer.lock docker-compose.yml'
+    : >"${CASE}/m1"; paths='compose.yaml m*'; ask true
     contains 'skippable: a path is not expanded against the current directory' "$(tail -n 1 "${CASE}/git-argv")" '-- m*'
-    paths='database/migrations composer.lock'
+    for paths in 'database/migrations composer.lock' composer.yml my-compose.yml docker-compose.yml.bak docker-compose.yml/x compose-files/x.yml; do
+        fresh no-compose; MODE=image; ask true; must_dump "no compose file in [${paths}]" 'no compose file was named'
+        rm -r "${CASE}"
+    done
+    for paths in compose.yaml compose.prod.yml docker-compose.yml docker-compose.prod.yaml deploy/compose.yml; do
+        fresh compose; ask true; equals "skippable: a compose file named ${paths}: exit" "${RC}" 0
+        rm -r "${CASE}"
+    done
+    paths='database/migrations composer.lock docker-compose.yml'
+    fresh image; MODE=image; ask true; must_dump 'the merge changes the compose file' 'the merge changes docker-compose.yml'
     fresh no-status; ask; must_dump 'no status command' 'no migration status command was given'
     fresh pending; ask false; must_dump 'a migration is pending' 'the migration status command did not say everything has run'
     fresh status-missing; ask no-such-command; must_dump 'the status command is missing' 'the migration status command did not say'
@@ -387,7 +398,7 @@ section_scope() {
 }
 
 section_carry() {
-    local opts carried form ask='deploy_dump_skippable "git -C /srv/x" aaa bbb composer.lock'
+    local opts carried form ask='deploy_dump_skippable "git -C /srv/x" aaa bbb "composer.lock docker-compose.yml"'
     fresh carry; stub everything 'deploy_dump_carry | sed -n "s/^\(deploy[a-z_]*\) () *$/\1/p" | LC_ALL=C sort'
     run everything; carried="${OUT}"
     equals 'the carried functions are the library, and the bounded git' "${carried}" \

@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-27 sha256:6092ec8ea742d6a44342ee895b3b848a4eb5d1196d58d0ba64ed9491e5929e51
+# fleet-deploy-lib 2026-12-27 sha256:4a494a78a4888d5eed828bfece46bb0531650230cfd59fe3a03149c6b9d51de4
 # shellcheck shell=bash
 # Dumps an app's database before a deploy lands new code. decision: dump-before-the-code-lands
 # A deploy job that is its own bash carries all of it: put the output of deploy_dump_carry in the job's text.
@@ -10,7 +10,7 @@ deploy_dump_carry() {
 }
 
 # deploy_dump_skippable "<git words>" <before> <merge> "<paths>" <status command…> || deploy_dump … || exit 1
-# It is 0 only when a skip is proved, 1 for every doubt. The status command is an external command, not a shell function.
+# It is 0 only when a skip is proved, 1 for every doubt. The paths include every compose file production starts from; the status command is external, not a shell function.
 deploy_dump_skippable() {
     # shellcheck disable=SC2034 # n and on are deploy_git_bounded's: assigning to a readonly one drops the caller's whole line
     local IFS=$' \t\n' before=${2-} merge=${3-} git=() paths=() path n o e wo we rc DEPLOY_GIT_OUT DEPLOY_GIT_ERR DEPLOY_GIT_STDERR || { printf 'database dump needed: a variable name this check uses is readonly in the caller\n'; return 1; }
@@ -18,6 +18,7 @@ deploy_dump_skippable() {
     read -r -d '' -a paths <<<"${4-}" || :
     [[ -n $before && -n $merge ]] || { printf 'database dump needed: the live commit or the merge commit is not known\n'; return 1; }
     [ "${#paths[@]}" -gt 0 ] || { printf 'database dump needed: no migration paths were named\n'; return 1; }
+    [[ " ${paths[*]} " =~ [[:space:]/](docker-)?compose([.-][^[:space:]/]*)?\.ya?ml[[:space:]] ]] || { printf 'database dump needed: no compose file was named, so a changed database image would not be seen\n'; return 1; }
     [ "$#" -gt 4 ] || { printf 'database dump needed: no migration status command was given\n'; return 1; }
     deploy_git_bounded "${git[@]}" diff --no-ext-diff --no-renames --name-only "$before" "$merge" -- "${paths[@]}" || { printf 'database dump needed: git could not say what the merge changes (%s)\n' "${DEPLOY_GIT_ERR:-git diff failed}"; return 1; }
     [ -z "$DEPLOY_GIT_OUT" ] || { printf 'database dump needed: the merge changes %s\n' "${DEPLOY_GIT_OUT//$'\n'/ }"; return 1; }
