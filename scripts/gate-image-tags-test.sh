@@ -434,6 +434,7 @@ fn|f()|
 KEYWORDS
     reader_case 157 kwquoted "x=\"\$(if case a in a) true ;; esac; then ${PROD}; fi)\"" prod 1
     reader_case 157 kwglued $'x=$(docase x)\n'"${GATE}" ok 2
+    reader_case 157 kwsuffix $'x=$(undo case x)\n'"${GATE}" ok 2
 
     # 158: other shifts, lines a \ joins in a here-document, its backticks, and a quote left open.
     reader_case 158 dollarbracket $'x=$[1<<2]\n'"${GATE}" ok 2
@@ -445,6 +446,8 @@ KEYWORDS
     reader_case 158 arrsubsafter $'b=1 c[0]=2 a[1<<2]=x\n'"${GATE}" ok 2
     reader_case 158 arrsubsarm $'case x in x) a[1<<2]=x;; esac\n'"${GATE}" ok 2
     reader_case 158 bracketword $'cat a[1<<2]\n'"${PROD}"$'\n2]' ok
+    reader_case 158 bracketalone $'echo [ <<EOF ]\n'"${PROD}"$'\nEOF' ok
+    reader_case 158 arrsubsappend $'b+=1 a[1<<2]=x\n'"${GATE}" ok 2
     reader_case 158 bracketopen $'x=$[1\n'"${GATE}" unread 1 'a \$\( \), \$\{ \} or \[ \] this reader never saw close'
     reader_case 158 docjoin $'cat <<EOF\nfoo \\\nEOF\nit\'s\nEOF\n'"${PROD}"$'\necho \'x\'' prod 6
     reader_case 158 docjoinopen $'cat <<EOF\nfoo \\\nEOF\nit\'s\nEOF\n'"${PROD}" prod 6
@@ -457,10 +460,13 @@ KEYWORDS
     reader_case 158 doctickhelper "${src}"$'\ncat <<EOF\n`e2e build app`\nEOF' unread 3 "${tick}" "e2e() { ${prod}"
     reader_case 158 doctickarr "${src}"$'\ncat <<EOF\n`"${RUN[@]}" build app`\nEOF' unread 3 "${tick}" 'RUN=(docker compose -f docker-compose.yml)'
     reader_case 158 doctickstr $'RUN="docker compose"\ncat <<EOF\n`$RUN build app`\nEOF' unread 3 "${tick}"
+    reader_case 158 doctickdocker $'cat <<EOF\n`docker build .`\nEOF' unread 2 "${tick}"
+    reader_case 158 doctickcf $'cat <<EOF\n`COMPOSE_FILE=x ./up.sh`\nEOF' unread 2 "${tick}"
+    reader_case 158 doctickother $'cat <<EOF\n`abdc build` `dcx build` `composer install`\nEOF\n'"${GATE}" ok 4
     reader_case 158 quoteopen "${GATE}"$'\necho \'x\n' unread 2 'a quote this reader never saw close'
     reader_case 158 dquoteopen "${GATE}"$'\necho "x\ny' unread 2 'a quote this reader never saw close'
     reader_case 158 ansiopen "${GATE}"$'\necho $\'x\\\'' unread 2 'a quote this reader never saw close'
-    reader_case 158 quoteresumed $'echo "$(echo \'a\'\necho \'b\')\n'"${GATE}" unread 1 'a quote this reader never saw close'
+    reader_case 158 quoteresumed $':\necho "$(echo \'a\'\necho \'b\')\n'"${GATE}" unread 2 'a quote this reader never saw close'
 
     # 159: where a sourced file's order against the script is unclear, a helper's build is refused.
     reader_case 159 partlib "${src}${nl}${call}" unread 1 "${part}" "${lib}${nl}cat <<EOF${nl}E2E_FILE=docker-compose.yml"
@@ -497,6 +503,27 @@ KEYWORDS
     reader_case 159 lowerdef "main() { ${call}; }${nl}dc() { ${ci}${nl}main" ok 1
     reader_case 159 lowerdeflines "main() {${nl}  ${call}${nl}}${nl}dc() { ${prod}${nl}main" prod 2
     reader_case 159 lowerbuild "main() { compose build; }${nl}compose() { docker compose -f docker-compose.ci.yml build --pull \"\$1\"; }${nl}main" ok 2
+    reader_case 159 lowerdefmain "main() {${nl}  ${call}${nl}}${nl}dc() { ${ci}${nl}main" ok 2
+    reader_case 159 lowerdefhyphen "run-it() {${nl}  ${call}${nl}}${nl}dc() { ${ci}${nl}run-it" ok 2
+    reader_case 159 ownlowerhyphen "dc() { ${ci}${nl}run-it() { ${call}; }${nl}dc() { ${prod}${nl}run-it" unread 2 "${split}"
+    reader_case 159 ownlowerword "dc() { ${ci}${nl}function run-it { ${call}; }${nl}dc() { ${prod}${nl}run-it" unread 2 "${split}"
+    reader_case 159 lowerunread "main() { ${call}; }${nl}dc() { ${ci}${nl}true && dc() { ${prod}${nl}main" unread 1 "${split}"
+    reader_case 159 liblater "${src}${nl}${call}${nl}dc() { ${prod}" unread 2 "${split}" "dc() { ${ci}"
+    reader_case 159 ownunreadbelow "dc() { ${ci}${nl}${call}${nl}true && dc() { ${prod}" ok 2
+    reader_case 159 funcword "function dc() { ${ci}${nl}echo function dc${nl}${call}" ok 3
+    reader_case 159 arrayempty "DC=(docker compose -f docker-compose.ci.yml)${nl}false && DC=()${nl}\"\${DC[@]}\" build --pull app" ok 3
+    reader_case 159 arraydeclare "${src}${nl}declare -a DC=(docker compose -f docker-compose.yml)${nl}\"\${DC[@]}\" build --pull app" unread 3 "DC ${split#dc }" 'DC=(docker compose -f docker-compose.ci.yml)'
+    reader_case 159 arraylocal "${src}${nl}main() {${nl}  local DC=(docker compose -f docker-compose.yml)${nl}  \"\${DC[@]}\" build --pull app${nl}}${nl}main" unread 4 "DC ${split#dc }" 'DC=(docker compose -f docker-compose.ci.yml)'
+    reader_case 159 arraystring "${src}${nl}C='docker compose'${nl}RUN=(\$C -f docker-compose.ci.yml)${nl}\"\${RUN[@]}\" build --pull app" unread 4 "RUN ${split#dc }" 'true && RUN=(docker compose -f docker-compose.yml)'
+    reader_case 159 cfsame "export COMPOSE_FILE=docker-compose.yml${nl}${src}${nl}dc() { docker compose \"\$@\"; }${nl}${call}" unread 4 'COMPOSE_FILE \(more than one file set is possible: more than one file assigns it\)' \
+        "export COMPOSE_FILE=docker-compose.ci.yml${nl}dc() { docker compose \"\$@\"; }"
+    reader_case 159 varexported "${src}${nl}export E2E_FILE${nl}${call}" ok 3 '' "E2E_FILE=docker-compose.yml${nl}${lib}"
+    reader_case 159 prefixstale "${src}${nl}dc down${nl}E2E_FILE=docker-compose.yml e2e build --pull app" ok 3 '' "${lib}${nl}e2e() { ${ci}"
+    reader_case 159 prefixunset "${src}${nl}env -u F \"\${DC[@]}\" build --pull app" ok 2 '' "F=docker-compose.ci.yml${nl}DC=(docker compose -f \"\${F}\")"
+    reader_case 159 owncallafter "${src}${nl}${call}${nl}G=docker-compose.ci.yml${nl}docker compose -f \"\${G}\" build --pull app" ok 2 '' "G=docker-compose.yml${nl}${lib}"
+    reader_case 159 owncallaftercf "${src}${nl}${call}${nl}G=docker-compose.ci.yml${nl}docker compose -f \"\${G}\" build --pull app" ok 2 '' \
+        "G=docker-compose.yml${nl}export COMPOSE_FILE=docker-compose.ci.yml${nl}dc() { docker compose \"\$@\"; }"
+    reader_case 159 partinfnlines "main() {${nl}  ${GATE}${nl}}${nl}${src}${nl}main" unread 4 "${part}" 'cat <<EOF'
     reader_case 159 fnreadtwo "if true; then${nl}${own}${nl}else${nl}${own}${nl}fi${nl}compose build" ok 2
     reader_case 159 libbuilds "${src}${nl}dc() { ${ci}${nl}${call}" unread 3 "${split}" "dc() { ${PROD}; }"
     reader_case 159 arraycf "${src}${nl}export COMPOSE_FILE=docker-compose.yml${nl}export COMPOSE_FILE=docker-compose.ci.yml${nl}\"\${DC[@]}\" build --pull app" ok 4 '' 'DC=(docker compose)'
@@ -525,11 +552,17 @@ DC|${DC} build app
 E2E_COMPOSE|"${E2E_COMPOSE}" up --build
 e2e-dc|e2e-dc build app
 SPELLINGS
-    reader_case 160 undefquiet $'echo >x dc build\necho "$DC" build\n$DCX build\n"$DC/run" build\n"${DC}/run" build\ndc 2>&1 >x up -d\ndc -v' ok
+    reader_case 160 undefquiet $'echo >x dc build\necho >>x dc build\necho x dc build\necho "$DC" build\n$DCX build\n"$DC/run" build\n"${DC}/run" build\ndc 2>&1 >x up -d\ndc -v\ndc --ansi=$A\n2 >x dc build' ok
+    reader_case 160 echoed "dc() { ${prod}"$'\necho dc build --pull app' ok
+    reader_case 160 quotedhelper "dc() { ${prod}"$'\nretry "dc" build --pull app' prod 2
+    reader_case 160 sameline "dc() { ${ci}; dc build --pull app" unread 1 'a build through dc, which nothing read above this line defines as a compose call'
+    reader_case 160 varnotfn "${own}"$'\n"${compose}" build app' unread 2 'a build through compose, which nothing read above this line defines as a compose call'
+    reader_case 160 otherstr $'RUN="npm run"\n$RUN build' ok
     text='which holds a compose call in a string this reader does not read'
     reader_case 160 libstr "${src}"$'\n$RUN build --pull app' unread 2 "a build through RUN, ${text}" 'RUN="docker compose -f docker-compose.yml"'
-    reader_case 160 defaultstr '${RUN:-docker compose -f docker-compose.yml} build app' unread 1 "a build through RUN, ${text}"
+    reader_case 160 defaultstr '${RUN:-docker compose} -f docker-compose.yml build app' unread 1 "a build through RUN, ${text}"
     reader_case 160 defaultquoted '"${RUN:-docker-compose}" build app' unread 1 "a build through RUN, ${text}"
+    reader_case 160 defaultover $'RUN=(docker compose -f docker-compose.ci.yml)\n${RUN:-docker compose -f docker-compose.yml} build --pull app' unread 2 "a build through RUN, ${text}"
     reader_case 160 libhyphen "${src}"$'\ne2e-dc build --pull app' unread 2 'a build through e2e-dc, which nothing read above this line defines as a compose call' "e2e-dc() { ${prod}"
     reader_case 160 bracestr $'DC="docker compose"\n${DC} -f docker-compose.ci.yml build --pull app' ok 2
     reader_case 160 bracestrprod $'DC="docker compose"\n${DC} -f docker-compose.yml build --pull app' prod 2

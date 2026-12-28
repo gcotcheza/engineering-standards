@@ -1,5 +1,10 @@
-# T5 guard-deletion mutants for gate-image-tags.sh's use of a sourced file read only in part (card 1838), for scripts/guard-mutants.sh.
+# T5 guard-deletion mutants for gate-image-tags.sh's awk_died, one row per call of it (card 1838), for scripts/guard-mutants.sh.
 # Run from the repo root; the target ends in a newline, so it needs no copy:
 #   MUTANT_CASE=$PWD/scripts/gate-image-tags-mutant-case.sh bash scripts/guard-mutants.sh scripts/gate-image-tags.sh scripts/gate-image-tags-reader-mutants-scan.txt
-partly-read-source@@bash "$MUTANT_CASE" gate-image-tags.sh 155@@            if [ -z "${SRCBAD}" ] && grep -qx asgbad "${ASG}"; then SRCBAD="${use}:${raw}"; fi@@
-partly-read-keeps-first@@bash "$MUTANT_CASE" gate-image-tags.sh 155@@            if [ -z "${SRCBAD}" ] && grep -qx asgbad "${ASG}"; then SRCBAD="${use}:${raw}"; fi@@            if grep -qx asgbad "${ASG}"; then SRCBAD="${use}:${raw}"; fi
+died-compose-name@@bash "$MUTANT_CASE" gate-image-tags.sh 161@@    n="$(awk -f /srv/engineering-standards/scripts/gate-image-tags.d/compose-name.awk "${FILES[${i}]}")" || awk_died "${FILES[${i}]}"@@    n="$(awk -f /srv/engineering-standards/scripts/gate-image-tags.d/compose-name.awk "${FILES[${i}]}")" || :
+died-read-images@@bash "$MUTANT_CASE" gate-image-tags.sh 161@@        awk_died "${FILES[${i}]}"@@        :
+died-deploy-lib@@bash "$MUTANT_CASE" gate-image-tags.sh 161@@    [ "${rc}" -le 1 ] || awk_died "$1"@@
+died-source-lines@@bash "$MUTANT_CASE" gate-image-tags.sh 161@@    sources="$(awk -f /srv/engineering-standards/scripts/gate-image-tags.d/source-lines.awk "${g}")" || awk_died "${g}"@@    sources="$(awk -f /srv/engineering-standards/scripts/gate-image-tags.d/source-lines.awk "${g}")" || :
+died-sourced-file@@bash "$MUTANT_CASE" gate-image-tags.sh 161@@            read_gate_sets "${sp}" "${sp#"${ROOT}"/}" '' '' "${ROOT}" '' '' assign >"${ASG}" || awk_died "${sp}"@@            read_gate_sets "${sp}" "${sp#"${ROOT}"/}" '' '' "${ROOT}" '' '' assign >"${ASG}" || :
+died-tagging@@bash "$MUTANT_CASE" gate-image-tags.sh 161@@                awk_died "${sp}"@@                :
+died-gate-script@@bash "$MUTANT_CASE" gate-image-tags.sh 161@@        "${PRE}" "${SRCBAD}" '' >>"${RECORDS}" || awk_died "${g}"@@        "${PRE}" "${SRCBAD}" '' >>"${RECORDS}" || :

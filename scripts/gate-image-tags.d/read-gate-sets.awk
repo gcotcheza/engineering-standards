@@ -117,7 +117,7 @@
         # Backticks in a here-document that name a compose call, or a helper of one, are not read.
         function tickcalls(   y, z, hit) {
             for (y = 1; y <= nseg; y++) {
-                hit = (SEGT[y] ~ /docker|compose|COMPOSE_FILE/ || names(SEGT[y], HNAME))
+                hit = (SEGT[y] ~ /docker|COMPOSE_FILE/ || names(SEGT[y], HNAME))
                 for (z = 1; z <= nwrap; z++) if (names(SEGT[y], WDN[z])) hit = 1
                 for (z = 1; z <= nasg; z++) if (AV[z] ~ CALLTEXT && names(SEGT[y], AN[z])) hit = 1
                 if (hit) unread(SEGL[y], "a call in backticks inside a here-document, which this reader does not read")
@@ -198,7 +198,7 @@
                         else if (c == "]") { if (RD[RN]) RD[RN]--; else RN-- }
                         m = m "C"; j++; continue
                     }
-                    if (c == "[" && CTX[RN] == "c" && subscript(line, j)) { push("s", i); m = m "C"; j++; continue }
+                    if (c == "[" && subscript(line, j)) { push("s", i); m = m "C"; j++; continue }
                     if (c == "(" && CTX[RN] == "c" && substr(line, j + 1, 1) == "(" && isarith(i, j + 1)) {
                         push("a", i)
                         m = m "C"; j++; continue
@@ -363,7 +363,7 @@
         # Is nm assigned in more than one file? For a sourced array, read where it was built: more than once?
         function mixed(nm,   z, f, n) {
             for (z = 1; z <= nasg; z++) {
-                if (AN[z] != nm || AE[z] == 2 || own(z)) continue
+                if (AN[z] != nm || AE[z] == 2) continue
                 if (n && (AF[z] != f || (WSRC == 2 && nm != "COMPOSE_FILE"))) return 1
                 f = AF[z]; n = 1
             }
@@ -458,7 +458,7 @@
             S = sprintf("%c", 1)
             poss = ""; np = 0; nd = 0; nr = 0
             WRAPHAVE = 0; WRAPSPLIT = 0; WFSET = ""; WBAD = ""; WNAMED = 0; WLINES = ""; WSRC = 0
-            all = (INFN[ln] != "" || fnname(ln) != "")
+            all = infn(ln)
             for (z = 1; z <= nwrap; z++) if (WDS[z] && WDN[z] == nm) all = 1
             for (z = 1; z <= ndef; z++) if (DN[z] == nm && (all || DL[z] < ln)) { nd++; nr += DR[z] }
             for (z = 1; z <= nwrap; z++) {
@@ -472,7 +472,7 @@
                 if (WDS[z]) WSRC = WDS[z]
             }
             # A definition not read as a wrapper, such as one after && or ||, may be the one that runs.
-            DEFSPLIT = (nd > 1 && nr < nd)
+            DEFSPLIT = (nr < nd)
             WRAPSPLIT = (np > 1 || DEFSPLIT)
             return WRAPHAVE
         }
@@ -500,14 +500,15 @@
             for (i = 1; i <= NR; i = LE[i] + 1) {
                 cnt = tokenize(LS[i], LM[i])
                 for (k = 1; k <= cnt; k++) {
-                    if (T[k + 1] != "(" || !cmdword(k)) {
+                    # Read wherever it stands: local, declare and export define an array too.
+                    if (T[k + 1] != "(" || T[k - 1] == "function") {
                         if (T[k] != "function" || !cmdword(k)) continue
                         nm = T[k + 1]
-                    } else if (T[k + 2] == ")" && T[k] !~ /=$/) nm = T[k]
+                    } else if (T[k + 2] == ")") nm = T[k]
                     else if (T[k] ~ /^[A-Za-z_][A-Za-z0-9_]*=$/ && substr(LS[i], TPOS[k]) ~ CALLTEXT) {
                         nm = T[k]; sub(/=$/, "", nm)
                     } else continue
-                    if (nm ~ /^[A-Za-z_][A-Za-z0-9_-]*$/) { ndef++; DN[ndef] = nm; DL[ndef] = i; DR[ndef] = 0; DS[ndef] = 0 }
+                    ndef++; DN[ndef] = nm; DL[ndef] = i; DR[ndef] = 0; DS[ndef] = 0
                 }
             }
         }
@@ -545,6 +546,10 @@
             if (T[1] ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && T[2] == "(" && T[3] == ")") return T[1]
             if (T[1] == "function" && T[2] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) return T[2]
             return (INFN[i] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) ? INFN[i] : ""
+        }
+        # Whether line i, the one last tokenized, is in a function of any name or opens one.
+        function infn(i) {
+            return (INFN[i] != "" || T[1] == "function" || (T[2] == "(" && T[3] == ")"))
         }
         function valopt(t) {
             return (t ~ /^(-p|--project-name|--env-file|--profile|--project-directory|--progress|--ansi|--parallel|-c|--context)$/)
@@ -710,10 +715,7 @@
             for (i = 1; i <= NR; i++) {
                 CURLN = i
                 cnt = tokenize(LS[i], LM[i])
-                refend = 0
                 for (k = 1; k <= cnt; k++) {
-                    # The inside of a ${NAME} read as one word is not read again.
-                    if (k <= refend) continue
                     start = 0; wrap = ""; CURK = k; CALLPFX = k
                     if (T[k] == "docker" && T[k + 1] == "build") pullnote(k + 2, cnt)
                     else if (T[k] == "docker" && T[k + 1] == "buildx" && T[k + 2] == "build") pullnote(k + 3, cnt)
@@ -723,7 +725,6 @@
                         nm = reference(k, cnt); ref = (nm != "")
                         if (!ref) nm = bare(T[k])
                         if (ref && ROP == "") {
-                            refend = REND
                             vv = varval(nm, i)
                             if (VARHAVE && (vv ~ /^docker[ \t]+compose$/ || vv == "docker-compose")) {
                                 start = REND + 1; SEEN[AL[VARIDX]] = 1
@@ -818,7 +819,7 @@
                     }
                     if (emit == "assign") continue
                     if (subc ~ /^(build|up|run|create)$/)
-                        for (z = 1; z <= npart; z++) if (PTL[z] <= i || INFN[i] != "" || fnname(i) != "") PTU[z] = 1
+                        for (z = 1; z <= npart; z++) if (PTL[z] <= i || infn(i)) PTU[z] = 1
                     # A call that inspects or tears down builds nothing, whatever
                     # named its files; a subcommand never read is not judged either.
                     idle = (subc ~ "^(down|ps|logs|config|version|ls|images|top|port|kill|stop|rm|" \
