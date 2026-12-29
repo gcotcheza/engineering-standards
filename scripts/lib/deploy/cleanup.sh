@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-04 sha256:236092cd0c02e86bb3bb6eb8774a4ce05aaf7f297a1090ba4f7ec2c90e244cd0
+# fleet-deploy-lib 2026-12-29 sha256:236092cd0c02e86bb3bb6eb8774a4ce05aaf7f297a1090ba4f7ec2c90e244cd0
 # shellcheck shell=bash
 
 # deploy_cleanup removes the worktrees and the scratch lanes of the one pull request

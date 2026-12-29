@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-04 sha256:c8138e69a453ae9bedfd7fbe725181964a1a01b1ad16108c24beb044a855f0fa
+# fleet-deploy-lib 2026-12-29 sha256:c8138e69a453ae9bedfd7fbe725181964a1a01b1ad16108c24beb044a855f0fa
 # shellcheck shell=bash
 # deploy-on-merge's judge: main as root's mirror fetched it, pinned as MERGE_SHA, refused unless GitHub's signed merge of a
 # head with the same tree, fresh, a fast-forward of root's record. The app classifies next, then judge_rows. decision: deploy-judge-is-one-lib-function

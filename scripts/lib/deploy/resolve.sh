@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-04 sha256:5f5c97eec9a9e1b43836ae4e35ea35a9483da77b3573639b315e521eb5c43d99
+# fleet-deploy-lib 2026-12-29 sha256:5f5c97eec9a9e1b43836ae4e35ea35a9483da77b3573639b315e521eb5c43d99
 # shellcheck shell=bash
 # resolve <PR#> proves gh says MERGED and the merge commit IS origin/main, then sets
 # GATE_SHA: the commit whose tree deploys, and so the commit that must be gated.

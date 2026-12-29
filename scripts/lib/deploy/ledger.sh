@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-04 sha256:b740176ac5fae65b781c3d0a652ab0a15e1404dd9331f7393710c3edc5c4bc62
+# fleet-deploy-lib 2026-12-29 sha256:b740176ac5fae65b781c3d0a652ab0a15e1404dd9331f7393710c3edc5c4bc62
 # shellcheck shell=bash
 # One line per gate run: <sha> <ci|e2e> <utc> <rc> <log> <tree|->. ci.sh and e2e.sh write it,
 # gated reads it, and the commit GATE_SHA names is refused unless it holds the rows its test

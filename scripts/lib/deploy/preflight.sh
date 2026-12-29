@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-04 sha256:1452699577389f973bbe646cd600a1739ab9469b4f242a5037675b24a90084e8
+# fleet-deploy-lib 2026-12-29 sha256:1452699577389f973bbe646cd600a1739ab9469b4f242a5037675b24a90084e8
 # shellcheck shell=bash
 # preflight prints what the box looked like and never refuses; refuse_if_dirty sits ahead of every
 # command that moves the checkout. Both checks refuse a failing git status and a file the index hides from it.
