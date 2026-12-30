@@ -1475,6 +1475,7 @@ before the subcommand any single-dash argument refuses, as `--file=`, `--project
 `--env-file=` and `--project-directory=` already did. After the subcommand `-f` is the subcommand's own
 (`logs -f`, `rm -f`) and passes. The word after `--profile`, `--progress`, `--ansi` or `--parallel` is
 that option's value whatever it looks like, as compose reads it, so `--profile -x up` is still an `up`.
+Replaced for the words before the subcommand by decision `compose-words-before-subcommand` (card 2173).
 
 **Version.** `VERSION` is `2026-10-05.4`, the next after main's `2026-10-05.3` (ES #44); `.2`, reserved
 by the compose env-keys branch, never landed.

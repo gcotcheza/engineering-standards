@@ -171,7 +171,6 @@ deploy_compose_pull_args() { # subcommand, compose args -> DEPLOY_COMPOSE_ARGS, 
         if [ -z "$at" ]; then
             case $a in
                 --profile) globals+=("$a"); value=1 ;;
-                -*) globals+=("$a") ;;
                 *) at=1 ;;
             esac
             continue
