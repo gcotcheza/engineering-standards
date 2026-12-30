@@ -1,0 +1,4 @@
+#!/bin/sh
+# Copied into a hooks folder a tree's config names; each run leaves a mark at <its own path>-ran.
+printf '%s\n' "$*" >>"$0-ran"
+exit 0

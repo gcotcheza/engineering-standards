@@ -19,39 +19,19 @@ DEVNULL_BEFORE="$(stat -c '%a %u %g %F' /dev/null)"
 ME="$(id -u)"
 TO=nobody:nogroup
 
-# A tree with a nested directory and a link to a file outside it; the stub chown can swap a
-# directory for a link to the outside on its first call naming it, then logs and runs the real chown.
+# A tree with a nested directory and a link to a file outside it; the committed test-bin/chown-log/chown can
+# swap a directory for a link to the outside on its first call naming it, then logs and runs the real chown.
 ofx() {
     OF="${WORK}/$1" O_SWAP=''
     OROOT="${OF}/root" OUTSIDE="${OF}/outside"
-    mkdir -p "${OROOT}/a/sub" "${OUTSIDE}" "${OF}/bin"
+    mkdir -p "${OROOT}/a/sub" "${OUTSIDE}"
     : >"${OROOT}/top"; : >"${OROOT}/a/sub/f"; : >"${OROOT}/a/sub/g"
     : >"${OUTSIDE}/f"; : >"${OUTSIDE}/g"; : >"${OUTSIDE}/secret"
     ln -s "${OUTSIDE}/secret" "${OROOT}/link"
-    cat >"${OF}/bin/chown" <<'SH'
-#!/bin/bash
-for a in "$@"; do
-    if [ -n "${O_SWAP}" ] && [ "${a##*/}" = "${O_SWAP##*/}" ] && [ ! -e "${O_SWAP}.real" ]; then
-        mv "${O_SWAP}" "${O_SWAP}.real" && ln -s "${O_OUTSIDE}" "${O_SWAP}"
-    fi
-done
-flags=''
-for a in "$@"; do
-    case $a in
-        -*) flags="${flags}${a} " ;;
-        *:*) ;;
-        *) printf '%s|%s\n' "${flags}" "$(cd -P -- "$(dirname -- "$a")" && pwd -P)/${a##*/}" >>"${O_LOG}" ;;
-    esac
-done
-printf '%s\n' "$*" >>"${O_LOG}.calls"
-[ -z "${O_FAIL}" ] || exit 1
-exec /bin/chown "$@"
-SH
-    chmod 0755 "${OF}/bin/chown"
 }
 orun() {
     OUT="$(env -i PATH="${O_PATH:-/usr/bin:/bin}" O_LOG="${OF}/log" O_SWAP="${O_SWAP}" O_OUTSIDE="${OUTSIDE}" O_FAIL="${O_FAIL:-}" \
-        DEPLOY_ROOT_UID="${ME}" DEPLOY_EXEC_PATH="${OF}/bin:/usr/bin:/bin" \
+        DEPLOY_ROOT_UID="${ME}" DEPLOY_EXEC_PATH="${SCRIPT_DIR}/test-bin/chown-log:/usr/bin:/bin" \
         bash -c '. "$1"; shift; chown_root_owned "$@"; printf "RC=%s\n" "$?"' _ "${LIB_DIR}/ownership.sh" "$@" 2>&1)"
     LOG="$(cat "${OF}/log" 2>/dev/null)"
     CALLS="$(cat "${OF}/log.calls" 2>/dev/null)"
@@ -81,9 +61,9 @@ if root_only_case 'swap: ownership as root'; then
     equals 'swap: the files outside stay root'\''s' "$(owners "${OUTSIDE}/f" "${OUTSIDE}/g")" 'root root'
 fi
 
-ofx relative-path; O_PATH=".:/usr/bin:/bin"
+ofx caller-path; O_PATH=".:${SCRIPT_DIR}/test-bin/chown-never:/usr/bin:/bin"
 orun "${OROOT}" "${TO}"
-contains 'path: a caller PATH with . in it still hands over (find refuses -execdir under it)' "${OUT}" 'RC=0'
+contains 'path: a caller PATH of ., then a chown that must never run, still hands over (find runs on DEPLOY_EXEC_PATH)' "${OUT}" 'RC=0'
 contains 'path: and the files are named' "${LOG}" "|${OROOT}/a/sub/f"
 
 ofx skip
@@ -165,13 +145,19 @@ for d in // /.; do
         "REFUSED: who: ${d} is not its own real path (a link above it, or a . .. or // part)"$'\nRC=1'
 done
 # Every caller refuses / and what trims to it. find's -user names nobody, so with the refusal gone find stops
-# before walking a path, and chown is a stub that only logs: never a walk of the real /.
-SL="${WORK}/slash"; mkdir -p "${SL}/bin"
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/chown.log"\nexit 1\n' "${SL}" >"${SL}/bin/chown"; chmod 0755 "${SL}/bin/chown"
+# before walking a path, and chown is test-bin/chown-never/chown, which only logs: never a walk of the real /.
+SL="${WORK}/slash"; mkdir -p "${SL}"
 for fn in chown_root_owned root_owned_count root_owned_check; do
     for d in / // /.; do
-        OUT="$(env -i PATH=/usr/bin:/bin OWNERSHIP_TEST_ROOT_UID=1 DEPLOY_ROOT_UID=no-such-user-c660 DEPLOY_EXEC_PATH="${SL}/bin:/usr/bin:/bin" \
-            bash -c '. "$1"; rc=0; "$2" "$3" "$4" || rc=$?; printf "RC=%s\n" "$rc"' _ "${LIB_DIR}/ownership.sh" "${fn}" "${d}" "${TO}" 2>&1)"
+        OUT="$(env -i PATH=/usr/bin:/bin O_LOG="${SL}/chown.log" OWNERSHIP_TEST_ROOT_UID=1 DEPLOY_ROOT_UID=no-such-user-c660 \
+            DEPLOY_EXEC_PATH="${SCRIPT_DIR}/test-bin/chown-never:/usr/bin:/bin" \
+            bash -c '. "$1"; rc=0
+                case $2 in
+                    chown_root_owned) chown_root_owned "$3" "$4" ;;
+                    root_owned_count) root_owned_count "$3" "$4" ;;
+                    root_owned_check) root_owned_check "$3" "$4" ;;
+                esac || rc=$?
+                printf "RC=%s\n" "$rc"' _ "${LIB_DIR}/ownership.sh" "${fn}" "${d}" "${TO}" 2>&1)"
         if [ "${d}" = /. ]; then want="REFUSED: ${fn}: /. is not its own real path"; else want="REFUSED: ${fn}: / is the whole filesystem, never an app tree"; fi
         contains "slash: ${fn} [${d}] refuses" "${OUT}" "${want}"
         contains "slash: ${fn} [${d}] returns 1" "${OUT}" 'RC=1'
@@ -322,7 +308,8 @@ R_TMP="${WORK}/no-such-tmp"; rrun "${RT}"
 contains 'check: a mktemp that fails refuses' "${OUT}" "REFUSED: root_owned_check: mktemp failed, so not one path under ${RT} was counted"$'\nRC=1'
 absent 'check: and names no path' "${OUT}" "${RT}/a"
 if root_only_case 'check: the remedy names the owner of the tree'; then
-    chown -hR nobody:nogroup "${RT}"; chown -h root "${RT}/a/sub/f"
+    # Deepest first (-depth), every path but f, which stays root's: no chown goes through a directory nobody owns.
+    find -P "${RT}" -depth ! -path "${RT}/a/sub/f" -exec chown -h nobody:nogroup -- {} +
     rrun "${RT}"
     contains 'check: one root-owned file refuses as one path' "${OUT}" "REFUSED: root_owned_check: 1 path(s) under ${RT} are owned by root:"$'\n'"${RT}/a/sub/f"$'\n'
     contains 'check: the remedy names the owner to write as' "${OUT}" 'runuser -u nobody -- '

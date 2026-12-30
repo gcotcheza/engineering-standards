@@ -1,0 +1,3 @@
+#!/bin/sh
+# A sudo that refuses every command.
+exit 1

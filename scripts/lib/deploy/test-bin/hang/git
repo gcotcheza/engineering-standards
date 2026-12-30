@@ -1,0 +1,4 @@
+#!/bin/sh
+# A git that never answers, and leaves a setsid grandchild behind.
+setsid sleep 20 &
+exec sleep 600

@@ -1,0 +1,5 @@
+#!/bin/sh
+# git-as logging each call to FAKE_CASE/bin/argv, then dropping the user word and running real git.
+printf 'git-as %s\n' "$*" >>"${FAKE_CASE:?}/bin/argv"
+shift
+exec /usr/bin/git "$@"

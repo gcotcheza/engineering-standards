@@ -1,0 +1,8 @@
+#!/bin/sh
+# git, but status counts its calls and fails.
+case " $* " in
+    *" status "*)
+        n=$(cat "${FAKE_CASE:?}/status-calls" 2>/dev/null || echo 0); echo $((n + 1)) >"${FAKE_CASE}/status-calls"
+        exit 128 ;;
+esac
+exec /usr/bin/git "$@"

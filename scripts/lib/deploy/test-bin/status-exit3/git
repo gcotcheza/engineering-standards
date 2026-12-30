@@ -1,0 +1,4 @@
+#!/bin/sh
+# git, but status exits 3 and prints nothing.
+case " $* " in *" status "*) exit 3 ;; esac
+exec git "$@"

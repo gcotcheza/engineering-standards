@@ -1,0 +1,4 @@
+#!/bin/sh
+# A dirty status whose stdout cannot be read back: mode 000 on fd 1, only when it is the lib's own temp file.
+echo " M app/feature.txt"
+case $(readlink /proc/$$/fd/1) in /tmp/deploy-git.*) chmod 000 /proc/$$/fd/1 ;; esac

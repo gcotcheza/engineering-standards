@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# The deploy driver test.sh runs: only ever from a root-owned copy beside the libs it sources.
+set -u
+D="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
+. "${D}/summary.sh"
+. "${D}/resolve.sh"
+. "${D}/ledger.sh"
+. "${D}/preflight.sh"
+. "${D}/cleanup.sh"
+printf 'LIBS SOURCED\n'
+ROOT=$DEPLOY_ROOT
+GIT=$DEPLOY_GIT
+GH=$DEPLOY_GH
+HEAVY=$DEPLOY_HEAVY
+LEDGER=$DEPLOY_LEDGER
+WT_GIT=$DEPLOY_WT_GIT
+REAP=$DEPLOY_REAP
+DOCKER=$DEPLOY_DOCKER
+PROC_ROOT=$DEPLOY_PROC_ROOT
+CLEANUP_ROOT_UID=$DEPLOY_ROOT_UID
+PR=$FAKE_PR
+BY_HAND=$FAKE_BY_HAND
+BEFORE=$FAKE_BEFORE
+GATED=''
+HEAD_SHA=''
+MERGE_SHA=''
+cd "$ROOT" || exit 64
+deploy_log_open "$PR"
+eval "$FAKE_CALLS"
