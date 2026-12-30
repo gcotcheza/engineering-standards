@@ -143,7 +143,7 @@ cfx sha-moved
 crun "deploy_compose_init 2222222222222222222222222222222222222222"
 contains 'pieces: compose files exported at another sha refuse' "${OUT}" "REFUSED: the compose files were exported at ${COMPOSE_SHA}, not the merge 2222222222222222222222222222222222222222 this deploy lands."
 cfx run-mode-direct; rm -rf "${CRUN}/compose"
-OUT="$(bash -- "${CRUN}/scripts/lib/deploy/compose.sh" run "${CROOT}" "${CF}/bin/docker" "${CENV}" docker-compose.yml -- up -d 2>&1)"
+OUT="$(FAKE_CASE="${CF}" bash -- "${CRUN}/scripts/lib/deploy/compose.sh" run "${CROOT}" "${CDOCKER}" "${CENV}" docker-compose.yml -- up -d 2>&1)"
 contains 'pieces: run mode checks the pieces itself' "${OUT}" "REFUSED: ${CRUN}/compose is missing"
 equals 'pieces: and calls no docker' "$(cat "${CF}/bin/argv" 2>/dev/null)" ''
 
@@ -315,12 +315,7 @@ rg() { /usr/bin/git -C "${CROOT}" -c user.name=t -c user.email=t@t "$@"; }
 real_git() { # name; CROOT becomes a repo at one commit, export-sha that commit
     cfx "real-$1"
     rm -rf -- "${CROOT:?}/.git"
-    cat >"${CF}/bin/git-as" <<'SH'
-#!/bin/sh
-printf 'git-as %s\n' "$*" >>"$(dirname "$0")/argv"
-shift
-exec /usr/bin/git "$@"
-SH
+    CGITAS="${TEST_BIN}/real-git/git-as"
     printf 'merged\n' >"${CROOT}/app.php"
     rg init -q -b main && rg add app.php docker docker-compose.yml .env && rg commit -qm merge && rg rev-parse HEAD >"${CRUN}/export-sha" && RINIT="deploy_compose_init $(cat "${CRUN}/export-sha")"
 }
@@ -470,44 +465,44 @@ crun "${INIT}; deploy_compose up -d"
 contains 'binds up: the policy at up reads the same list' "${ARGV}" "--env-file ${CENV} up -d"
 
 drun() { # direct run mode, as a job's text calls it
-    OUT="$(${C_TIMEOUT:+timeout "${C_TIMEOUT}"} env -i PATH=/usr/bin:/bin FLEET_DEPLOY_REPO=gcotcheza/demo ${C_UID:+DEPLOY_ROOT_UID=${C_UID}} bash -- "${CRUN}/scripts/lib/deploy/compose.sh" "$@" 2>&1)"
+    OUT="$(${C_TIMEOUT:+timeout "${C_TIMEOUT}"} env -i PATH=/usr/bin:/bin FAKE_CASE="${CF}" FLEET_DEPLOY_REPO=gcotcheza/demo ${C_UID:+DEPLOY_ROOT_UID=${C_UID}} bash -- "${CRUN}/scripts/lib/deploy/compose.sh" "$@" 2>&1)"
     ARGV="$(cat "${CF}/bin/argv" 2>/dev/null)"
 }
 cfx direct-ok
-drun run "${CROOT}" "${CF}/bin/docker" "${CENV}" docker-compose.yml -- ps
+drun run "${CROOT}" "${CDOCKER}" "${CENV}" docker-compose.yml -- ps
 contains 'direct: a well-formed run reaches docker' "${ARGV}" "--env-file ${CENV} ps"
 cfx direct-argnum
-drun walk "${CROOT}" "${CF}/bin/docker" "${CENV}" docker-compose.yml -- ps
+drun walk "${CROOT}" "${CDOCKER}" "${CENV}" docker-compose.yml -- ps
 contains 'direct: a first word other than run is refused' "${OUT}" 'REFUSED: compose.sh runs only as:'
 equals 'direct: and calls no docker (run word)' "${ARGV}" ''
 cfx direct-dashdash
-drun run "${CROOT}" "${CF}/bin/docker" "${CENV}" docker-compose.yml ps
+drun run "${CROOT}" "${CDOCKER}" "${CENV}" docker-compose.yml ps
 contains 'direct: no -- before the compose arguments is refused' "${OUT}" 'REFUSED: compose.sh run has no -- before the compose arguments'
-cfx direct-docker-word; cp "${CF}/bin/docker" "${CF}/bin/dock er"
+cfx direct-docker-word; cp "${CDOCKER}" "${CF}/bin/dock er"
 drun run "${CROOT}" "${CF}/bin/dock er" "${CENV}" docker-compose.yml -- ps
 contains 'direct: a docker command that is not one word is refused' "${OUT}" 'REFUSED: the docker command is not one plain word'
 equals 'direct: and calls no docker (docker word)' "${ARGV}" ''
 cfx direct-root-link; mkdir -p "${CF}/alt"; ln -s "${CROOT}" "${CF}/alt/demo"
-drun run "${CF}/alt/demo" "${CF}/bin/docker" "${CENV}" docker-compose.yml -- ps
+drun run "${CF}/alt/demo" "${CDOCKER}" "${CENV}" docker-compose.yml -- ps
 contains 'direct: a ROOT reached through a symlink is refused' "${OUT}" "REFUSED: ROOT '${CF}/alt/demo' is not a plain absolute directory"
 equals 'direct: and calls no docker (ROOT)' "${ARGV}" ''
 cfx direct-env-word; mkdir -m 700 "${CF}/app env"; cp -p "${CENV}" "${CF}/app env/demo.env"
-drun run "${CROOT}" "${CF}/bin/docker" "${CF}/app env/demo.env" docker-compose.yml -- ps
+drun run "${CROOT}" "${CDOCKER}" "${CF}/app env/demo.env" docker-compose.yml -- ps
 contains 'direct: an env file path that is not one word is refused' "${OUT}" "REFUSED: the env file path '${CF}/app env/demo.env' is not one plain word"
 equals 'direct: and calls no docker (env word)' "${ARGV}" ''
 cfx direct-env-name; cp -p "${CENV}" "${CF}/app-env/other.env"
-drun run "${CROOT}" "${CF}/bin/docker" "${CF}/app-env/other.env" docker-compose.yml -- ps
+drun run "${CROOT}" "${CDOCKER}" "${CF}/app-env/other.env" docker-compose.yml -- ps
 contains 'direct: an env file not named after ROOT is refused' "${OUT}" "REFUSED: ${CF}/app-env/other.env is not named after ${CROOT}"
 equals 'direct: and calls no docker (env name)' "${ARGV}" ''
 cfx init-docker-glob
-crun "DOCKER='${CF}/bin/docke?'; ${INIT}; deploy_compose ps"
-contains 'init: a DOCKER that is not one word (a glob) is refused' "${OUT}" "REFUSED: DOCKER '${CF}/bin/docke?' is not one plain word."
+crun "DOCKER='${TEST_BIN}/compose/docke?'; ${INIT}; deploy_compose ps"
+contains 'init: a DOCKER that is not one word (a glob) is refused' "${OUT}" "REFUSED: DOCKER '${TEST_BIN}/compose/docke?' is not one plain word."
 equals 'init: and calls no docker (DOCKER)' "${ARGV}" ''
 # 2026-10-11.1: a sudo that runs its command as the caller, so the plain-file check runs unprivileged too.
 env_plain_case() { # name, setup in CROOT
-    cfx "env-plain-$1"; printf '#!/bin/sh\nshift 4\nexec "$@"\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
+    cfx "env-plain-$1"
     (cd "${CROOT}" && eval "$2")
-    C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin" C_TIMEOUT=30
+    C_EXTRA="PATH=${TEST_BIN}/sudo-as-caller:/usr/bin:/bin" C_TIMEOUT=30
     crun 'v=$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL) || printf "RC=%s\n" "$?"; printf "VAL=[%s]\n" "${v:-}"'
     equals "env plain $1: not waited on" "$(grep -c '^RC=1$' <<<"${OUT}")" 1
     contains "env plain $1: refused with no value" "${OUT}" "REFUSED: ${CROOT}/.env could not be read as nobody (sudo), so no value is guessed"
@@ -515,21 +510,21 @@ env_plain_case() { # name, setup in CROOT
 }
 env_plain_case fifo 'rm .env; mkfifo .env'
 env_plain_case link 'printf "APP_URL=https://linked.invalid\n" >linked; rm .env; ln -s linked .env'
-cfx env-plain-regular; printf '#!/bin/sh\nshift 4\nexec "$@"\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
+cfx env-plain-regular
 printf 'APP_URL=https://demo.invalid\n' >"${CROOT}/.env"
-C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin"
+C_EXTRA="PATH=${TEST_BIN}/sudo-as-caller:/usr/bin:/bin"
 crun 'printf "VAL=%s\n" "$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL)"'
 contains 'env plain: a regular .env is still read' "${OUT}" 'VAL=https://demo.invalid'
 # The key on line 1 of a .env past the pipe buffer: grep -m1 quit early, SIGPIPEd printf, and under
 # pipefail the read failed (card 934). A missing key keeps today's status: 1 under pipefail, no value.
-cfx env-value-big; printf '#!/bin/sh\nshift 4\nexec "$@"\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
+cfx env-value-big
 { printf 'APP_URL=https://demo.invalid\n'; printf 'FILLER=%0100d\n' {1..5000}; } >"${CROOT}/.env"
-C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin"
+C_EXTRA="PATH=${TEST_BIN}/sudo-as-caller:/usr/bin:/bin"
 crun 'set -o pipefail; for k in APP_URL NO_SUCH_KEY; do v=$(DEPLOY_APP_USER=nobody deploy_app_env_value "$k"); printf "%s RC=%s VAL=[%s]\n" "$k" "$?" "$v"; done'
 contains 'env value: a key on line 1 of a big .env is read under pipefail' "${OUT}" 'APP_URL RC=0 VAL=[https://demo.invalid]'
 contains 'env value: a missing key in a big .env is 1 with no value under pipefail' "${OUT}" 'NO_SUCH_KEY RC=1 VAL=[]'
-cfx env-value-sudo-fails; printf '#!/bin/sh\nexit 1\n' >"${CF}/bin/sudo"; chmod 755 "${CF}/bin/sudo"
-C_EXTRA="PATH=${CF}/bin:/usr/bin:/bin"
+cfx env-value-sudo-fails
+C_EXTRA="PATH=${TEST_BIN}/sudo-fails:/usr/bin:/bin"
 crun 'v=$(DEPLOY_APP_USER=nobody deploy_app_env_value APP_URL) || printf "RC=%s\n" "$?"; printf "VAL=[%s]\n" "${v:-}"'
 contains 'env value: a failed sudo refuses on stderr' "${OUT}" "REFUSED: ${CROOT}/.env could not be read as nobody (sudo), so no value is guessed"
 contains 'env value: and returns 1 with no value' "${OUT}" $'RC=1\nVAL=[]'
@@ -650,7 +645,7 @@ empty_case() { # name, setup, calls: an empty or blank config answer refuses, an
 }
 empty_case first 'touch "${CF}/bin/config-empty"' "${INIT}"
 empty_case first_blank 'printf " \n\t\n" >"${CF}/config.json"' "${INIT}"
-empty_case first_at_up ':' "${INIT}"'; touch "$(dirname "$C_DOCKER")/config-empty"; deploy_compose up -d'
+empty_case first_at_up ':' "${INIT}"'; touch "$FAKE_CASE/bin/config-empty"; deploy_compose up -d'
 empty_case raw ': >"${CF}/raw.json"' "${INIT}"
 empty_case raw_blank 'printf " \n\t\n" >"${CF}/raw.json"' "${INIT}"
 cfx envkeys-unreadable
@@ -678,8 +673,8 @@ equals 'compose: and exits 0 (dash path)' "${RC}" 0
 
 # --- card 1031: a compose call running artisan config:cache or optimize leaves the cached config owner-only ---
 hcall() { # hcall ARGS…: a direct run of compose ARGS; OUT ends with RC=, CACHE_MODE is the cache's mode after it
-    OUT="$(env -i PATH=/usr/bin:/bin FLEET_DEPLOY_REPO=gcotcheza/demo ${C_UID:+DEPLOY_ROOT_UID=${C_UID}} \
-        bash -- "${CRUN}/scripts/lib/deploy/compose.sh" run "${CROOT}" "${CF}/bin/docker" "${CENV}" docker-compose.yml -- "$@" 2>&1; printf 'RC=%s\n' "$?")"
+    OUT="$(env -i PATH=/usr/bin:/bin FAKE_CASE="${CF}" FLEET_DEPLOY_REPO=gcotcheza/demo ${C_UID:+DEPLOY_ROOT_UID=${C_UID}} \
+        bash -- "${CRUN}/scripts/lib/deploy/compose.sh" run "${CROOT}" "${CDOCKER}" "${CENV}" docker-compose.yml -- "$@" 2>&1; printf 'RC=%s\n' "$?")"
     CACHE_MODE="$(stat -c %a -- "${CROOT}/bootstrap/cache/config.php" 2>&1)"
 }
 hfx() { # hfx NAME MODE: a fixture whose app tree holds a cached config at MODE, owned by nobody when root builds it

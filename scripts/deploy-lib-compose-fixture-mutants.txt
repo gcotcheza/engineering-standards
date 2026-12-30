@@ -1,0 +1,5 @@
+# T5 guard-deletion mutant for compose-fixture.sh's stop on a test-bin stand-in that is not executable (card 2173),
+# for scripts/guard-mutants.sh. Without it a case's PATH falls through to the real sudo.
+#   COMPOSE_TEST=$PWD/scripts/lib/deploy/compose-test.sh TMPDIR=<dir> scripts/guard-mutants.sh scripts/lib/deploy/compose-fixture.sh scripts/deploy-lib-compose-fixture-mutants.txt
+# The case copies test-bin beside the mutant with sudo-as-caller/sudo at 644, then sources the mutant alone.
+cfx-stand-in-not-executable@@cp -rp -- "${COMPOSE_TEST%/*}/test-bin" "${MUTANT_TARGET%/*}/" && chmod 644 -- "${MUTANT_TARGET%/*}/test-bin/sudo-as-caller/sudo" && out=$(bash -c '. "$1"; printf SOURCED' _ "$MUTANT_TARGET" 2>&1); [[ $out == 'STOP: '*'/test-bin/sudo-as-caller/sudo is not executable, so a case would reach the real command' ]]@@    [ -x "${TEST_BIN}/${stand_in}" ] || { printf 'STOP: %s is not executable, so a case would reach the real command\n' "${TEST_BIN}/${stand_in}" >&2; exit 1; }@@
