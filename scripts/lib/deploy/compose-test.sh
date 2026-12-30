@@ -30,20 +30,74 @@ equals 'compose: no COMPOSE_* from the caller reaches docker' "$(cat "${CF}/bin/
 
 cfx caller-file
 crun "${INIT}; deploy_compose -f ${CROOT}/docker-compose.yml up -d"
-contains 'compose: a caller'"'"'s own -f is refused' "${OUT}" 'REFUSED: a caller names no compose file, env file, project directory or name'
+contains 'compose: a caller'"'"'s own -f is refused, by name' "${OUT}" 'REFUSED: before the subcommand a caller gives only --profile <name>, not -f: deploy_compose fixes the rest'
+equals 'compose: and exits 1 (caller -f)' "${RC}" 1
 absent 'compose: and that file is never handed to docker' "${ARGV}" "${CROOT}/docker-compose.yml"
-# Card 372: every spelling compose parses for its file, name, env file and directory (and its hidden
-# --workdir), joined or not.
-for a in -f/tmp/evil.yml -f=/tmp/evil.yml --file=/tmp/evil.yml '-pevil' '-p=evil' '--project-name=evil' \
-    --env-file=/tmp/x.env --project-directory=/tmp '-p evil' '--file /tmp/evil.yml' '--profile x -f/tmp/evil.yml' \
-    '--profile -x -pevil' --workdir=/tmp '--workdir /tmp'; do
+# Card 372, card 2173: before the subcommand only --profile and one name; any other option word, joined or
+# not, with = or without, is refused by the word itself.
+while read -r a word; do
+    a=${a//|/ }
     n=$((${n:-0} + 1)); cfx "caller-joined-${n}"
     crun "${INIT}; deploy_compose ${a} up -d"
-    contains "compose: a caller's own ${a} is refused" "${OUT}" 'REFUSED: a caller names no compose file, env file, project directory or name'
+    contains "compose: a caller's own ${a} is refused, naming ${word}" "${OUT}" \
+        "REFUSED: before the subcommand a caller gives only --profile <name>, not ${word}: deploy_compose fixes the rest"
+    equals "compose: and exits 1 (${a})" "${RC}" 1
     absent "compose: and docker never runs up (${a})" "${ARGV}" ' up -d'
-done
-# -f after the command is the command's own (logs, rm), and --x=y before it is no short option.
-for a in '--profile web logs -f app' 'rm -f -s app' '--progress=plain up -d'; do
+done <<'CASES'
+-f/tmp/evil.yml -f/tmp/evil.yml
+-f=/tmp/evil.yml -f=/tmp/evil.yml
+--file=/tmp/evil.yml --file=/tmp/evil.yml
+-pevil -pevil
+-p=evil -p=evil
+--project-name=evil --project-name=evil
+--env-file=/tmp/x.env --env-file=/tmp/x.env
+--project-directory=/tmp --project-directory=/tmp
+-p|evil -p
+--file|/tmp/evil.yml --file
+--profile|x|-f/tmp/evil.yml -f/tmp/evil.yml
+--workdir=/tmp --workdir=/tmp
+--workdir|/tmp --workdir
+--progress=plain --progress=plain
+--progress|plain --progress
+--ansi|never --ansi
+--parallel|1 --parallel
+--compatibility --compatibility
+--dry-run --dry-run
+--all-resources --all-resources
+--env-from-file=/tmp/x.env --env-from-file=/tmp/x.env
+--profile=web --profile=web
+--profile|web|--profile|x|--ansi=never --ansi=never
+CASES
+profile_case() { # args before up, the word the refusal names
+    n=$((${n:-0} + 1)); cfx "caller-profile-${n}"
+    crun "${INIT}; deploy_compose $1 up -d"
+    contains "compose: --profile $2 is refused, by name" "${OUT}" "REFUSED: --profile takes one plain profile name or *, not $2"
+    equals "compose: and exits 1 (--profile $2)" "${RC}" 1
+    absent "compose: and docker never runs up (--profile $2)" "${ARGV}" ' up -d'
+}
+profile_case '--profile -x -pevil' -x
+profile_case '--profile --file=/tmp/evil.yml' --file=/tmp/evil.yml
+profile_case "--profile 'a b'" 'a\ b'
+profile_case "--profile ''" "''"
+profile_case '--profile .hidden' .hidden
+cfx caller-profile-last
+crun "${INIT}; deploy_compose --profile"
+contains 'compose: a --profile with no name after it is refused' "${OUT}" 'REFUSED: --profile takes one plain profile name or *, not nothing'
+equals 'compose: and exits 1 (--profile with no name)' "${RC}" 1
+cfx caller-subcommand
+crun "${INIT}; deploy_compose '' up -d; echo \"rc=\$?\"; deploy_compose 'Up' -d; echo \"rc=\$?\"; deploy_compose 'up;' -d; echo \"rc=\$?\""
+equals 'compose: a subcommand that is not one plain lowercase word is refused, each by name' \
+    "$(grep -c '^REFUSED: the subcommand .* is not one plain word$' <<<"${OUT}")" 3
+equals 'compose: and each of the three exits 1' "$(grep -c '^rc=1$' <<<"${OUT}")" 3
+contains 'compose: and the empty one shows as empty' "${OUT}" "REFUSED: the subcommand '' is not one plain word"
+absent 'compose: and docker never runs them' "${ARGV}" ' -d'
+cfx caller-profiles
+crun "${INIT}; deploy_compose --profile web --profile worker.v2 up -d; deploy_compose --profile '*' ps"
+equals 'compose: two plain --profile names, and *, pass' "${RC}" 0
+contains 'compose: and docker runs them as given' "${ARGV}" "--env-file ${CENV} --profile web --profile worker.v2 up -d"
+contains 'compose: and the * as given' "${ARGV}" "--env-file ${CENV} --profile * ps"
+# -f after the command is the command's own (logs, rm), and so is --x=y.
+for a in '--profile web logs -f app' 'rm -f -s app' 'up --wait-timeout=5 -d'; do
     n=$((${n:-0} + 1)); cfx "caller-sub-flags-${n}"
     crun "${INIT}; deploy_compose ${a}"
     equals "compose: ${a} exits" "${RC}" 0

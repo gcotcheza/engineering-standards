@@ -170,7 +170,7 @@ deploy_compose_pull_args() { # subcommand, compose args -> DEPLOY_COMPOSE_ARGS, 
         fi
         if [ -z "$at" ]; then
             case $a in
-                --profile|--progress|--ansi|--parallel) globals+=("$a"); value=1 ;;
+                --profile) globals+=("$a"); value=1 ;;
                 -*) globals+=("$a") ;;
                 *) at=1 ;;
             esac
@@ -194,7 +194,7 @@ deploy_compose_pull_args() { # subcommand, compose args -> DEPLOY_COMPOSE_ARGS, 
 
 # The one root compose argv: run <root> <docker> <env file> <file>… -- <compose args>.
 deploy_compose_exec() {
-    local root docker env run f sub json files=() argv=()
+    local root docker env run f sub profile json files=() argv=()
     case ${1:-} in
         run) DEPLOY_COMPOSE_BY_HAND=0 ;;
         run-by-hand) DEPLOY_COMPOSE_BY_HAND=1 ;;
@@ -212,17 +212,21 @@ deploy_compose_exec() {
     argv+=(-p "$DEPLOY_COMPOSE_APP")
     for f in "${files[@]}"; do argv+=(-f "$run/compose/$f"); done
     argv+=(--env-file "$env")
-    sub=''
+    # decision: compose-words-before-subcommand
+    sub='' profile=''
     for f in "$@"; do
-        [ "$sub" != next ] || { sub=''; continue; }
+        if [ -n "$profile" ]; then
+            [[ $f =~ ^([A-Za-z0-9][A-Za-z0-9_.-]*|[*])$ ]] || { printf 'REFUSED: --profile takes one plain profile name or *, not %q\n' "$f" >&2; return 1; }
+            profile=''; continue
+        fi
         case $f in
-            -[!-]*|--file|--file=*|--env-file|--env-file=*|--project-directory|--project-directory=*|--project-name|--project-name=*|--workdir|--workdir=*)
-                [ -n "$sub" ] || { printf 'REFUSED: a caller names no compose file, env file, project directory or name: deploy_compose fixes them\n' >&2; return 1; } ;;
-            --profile|--progress|--ansi|--parallel) [ -n "$sub" ] || sub=next ;;
-            -*) ;;
-            *) [ -n "$sub" ] || sub=$f ;;
+            --profile) profile=1 ;;
+            -*) printf 'REFUSED: before the subcommand a caller gives only --profile <name>, not %q: deploy_compose fixes the rest\n' "$f" >&2; return 1 ;;
+            *) [[ $f =~ ^[a-z][a-z0-9-]*$ ]] || { printf 'REFUSED: the subcommand %q is not one plain word\n' "$f" >&2; return 1; }
+               sub=$f; break ;;
         esac
     done
+    [ -z "$profile" ] || { printf 'REFUSED: --profile takes one plain profile name or *, not nothing\n' >&2; return 1; }
     case $sub in
         build|up|create|run) deploy_compose_tracked "$root" "$run" || { printf 'REFUSED: %s\n' "$DEPLOY_COMPOSE_ERR" >&2; return 1; } ;;
     esac
