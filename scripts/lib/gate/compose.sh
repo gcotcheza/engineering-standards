@@ -23,7 +23,27 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ $# -gt 0 ] || die "no compose command"
-for a in "$@"; do [[ $a =~ ^-[A-Za-z]*[fp] || $a =~ ^--(file|project-name|project-directory|env-file)(=|$) ]] && die "$a after the compose options could name another file, project or env file: give -f and --env-file first, and spell a subcommand's own flag long (--follow, --force, --publish)"; done
+case $1 in
+    run) flags_alone=' --build -d --detach --dry-run -i --interactive --no-deps -T --no-tty -q --quiet --quiet-build --quiet-pull --remove-orphans --rm -P --service-ports --use-aliases ' letters_alone=diTqP
+        flags_valued=' --cap-add --cap-drop -e --env --entrypoint --env-from-file -l --label --name -p --publish --pull -u --user -v --volume -w --workdir ' ;;
+    exec) flags_alone=' -d --detach --dry-run -T --no-tty --privileged ' letters_alone=dT flags_valued=' -e --env --index -u --user -w --workdir ' ;;
+    *) flags_alone= ;;
+esac
+compose_words=$# # compose stops parsing at a run or exec service; a flag in any form not listed here checks every word
+if [ -n "$flags_alone" ]; then # decision: compose-container-words-pass
+    words=("$@") i=1 service=0
+    while [ "$i" -lt $# ]; do
+        w=${words[i]}
+        if [[ $w != -?* ]]; then service=$i; break
+        elif [[ $w == --*=* ]]; then i=$((i + 1))
+        elif [[ $w == *[[:space:]]* ]]; then break
+        elif [[ $flags_alone == *" $w "* || $w =~ ^-[$letters_alone]+$ ]]; then i=$((i + 1))
+        elif [[ $flags_valued == *" $w "* ]]; then i=$((i + 2))
+        else break; fi
+    done
+    [ "$service" = 0 ] || compose_words=$((service + 1))
+fi
+for a in "${@:1:compose_words}"; do [[ $a =~ ^-[A-Za-z]*[fp] || $a =~ ^--(file|project-name|project-directory|env-file)(=|$) ]] && die "$a after the compose options could name another file, project or env file: give -f and --env-file first, and spell a subcommand's own flag long (--follow, --force, --publish)"; done
 if [ ${#files[@]} -eq 0 ]; then
     [ -f "$RUN/compose-used" ] || die "no -f given and no earlier call named the compose files"
     mapfile -t files <"$RUN/compose-used"
