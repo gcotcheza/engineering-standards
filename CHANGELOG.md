@@ -1,11 +1,11 @@
 # Changelog
 
-## 2026-12-30 — root's compose reads the words before the subcommand strictly (deploy-lib VERSION and stamps follow; the standard is unchanged and VERSION is not bumped)
+## 2026-12-30 — root's compose reads the words before the subcommand strictly (deploy-lib VERSION 2026-12-30; the standard is unchanged and VERSION is not bumped)
 **Card 2173.** Every `compose.sh run` call reads the words before the subcommand strictly: only `--profile` with one
 plain name or `*`. Any other option word there, with `=` or without, is refused by name, and the subcommand is one
 plain lowercase word. No app's deploy changes. `compose-test.sh` gains the cases and
-`scripts/deploy-lib-compose-mutants.txt` seven mutants. `compose.sh`'s line 1 does not match its body until the
-re-stamp. Decision: `compose-words-before-subcommand`.
+`scripts/deploy-lib-compose-mutants.txt` seven mutants. Every header is re-stamped for the new lib VERSION.
+Decision: `compose-words-before-subcommand`.
 **Mutant tables.** Three rows follow their lines to where they are now: `cmc-docker-fails` targets compose.sh's
 main docker call, and `jm-cat-main` and `jm-cat-head` target judge.sh's `judge_mirror_out` reads of main and head.
 
