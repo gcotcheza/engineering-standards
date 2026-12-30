@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-30 — the gate's compose wrapper passes a run or exec container's own words (the standard and the deploy lib are unchanged; VERSION is not bumped)
+**Card 734.** `scripts/lib/gate/compose.sh` refused `run app php -dpcov.enabled=1 …`, because every short
+flag cluster holding an `f` or `p` counted as a compose file or project flag. When the first compose word is `run` or `exec`,
+it now finds the service name and checks the words up to it as before, flag values included; the words after it
+are the container's. It follows only flag forms listed from compose's own help, and any other form checks every
+word. New `gate-run-test.sh` block PC and eight `c-container-*` rows in `gate-run-lib-compose-mutants.txt`.
+Decision: `compose-container-words-pass`.
+
 ## 2026-12-14 — the deploy lib gives an app's job its opening lines (deploy-lib VERSION 2026-12-14; the standard is unchanged and VERSION is not bumped)
 **Card 1924.** `summary.sh` gains `deploy_job_preamble <root> <clock> <deadline>`: set -e, pipefail, the cd,
 the TOO LATE freshness line when a deadline is set, `deploy_git_bounded` verbatim and `DEPLOY_GIT_TIMEOUT`.

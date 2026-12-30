@@ -141,6 +141,7 @@ ledger_n() { grep -c '' "$P/ledger" 2>/dev/null || true; }
 fake_etc_clean() { [ "$(ls -A "$P/fake-etc")" = probe ]; }
 # decision: grep-q-reads-a-here-string-not-a-pipe
 stray_compose_file() { local f; f=$(grep "^FILE -f" "$1") || return 1; grep -vq -e "/tree/docker-compose.yml " -e "/override.yml " <<<"$f"; }
+ran_compose_ending() { local l; while IFS= read -r l; do [[ $l == "ARGV compose "*" $1" ]] && return 0; done <"$P/docker.log"; return 1; }
 ran_bin_x() { local e; e=$(grep "^[0-9]* *execve(" "$1") || return 1; grep -q '/bin/x"' <<<"$e"; }
 
 if want A0; then
@@ -347,6 +348,19 @@ if want PT; then
         read -ra extra <<<"$a"; gr "$APP" "$BASE" scripts/check.sh -- passf up "${extra[@]}"
         ok "PT:$a" '[ "$RC" = 2 ] && [[ $OUT == *"after the compose options could name another file"* ]] && [ ! -e "$P/docker.log" ]'
     done
+fi
+if want PC; then
+    for a in 'run app php -dpcov.enabled=1 -fx.yml --file=/etc/x.yml --project-name=o' 'run --rm app -dpcov' 'exec -dT app -dpcov' 'run --user=1000 app -dpcov' 'run -u 1000 app php -dpcov'; do
+        read -ra extra <<<"$a"; gr "$APP" "$BASE" scripts/check.sh -- passf "${extra[@]}"
+        ok "PC-pass:$a" '[ "$RC" = 0 ] && ran_compose_ending "$a"'
+    done
+    for a in 'run -u 1000 -f /etc/x.yml app true' 'exec -T --project-name=o app true' 'run --rm -dp 80 app true' '--profile assets run app -dpcov' \
+        'run -eA=1 -u 1000 -p 80:80 app true' 'exec -it -u 1000 -f /etc/x.yml app true' 'run -- app -dpcov'; do
+        read -ra extra <<<"$a"; gr "$APP" "$BASE" scripts/check.sh -- passf "${extra[@]}"
+        ok "PC-refuse:$a" '[ "$RC" = 2 ] && [[ $OUT == *"after the compose options could name another file"* ]] && [ ! -e "$P/docker.log" ]'
+    done
+    gr "$APP" "$BASE" scripts/check.sh -- passf run '-d --detach' app -dpcov
+    ok 'PC-refuse:a word with a space' '[ "$RC" = 2 ] && [[ $OUT == *"after the compose options could name another file"* ]] && [ ! -e "$P/docker.log" ]'
 fi
 if want D2; then
     for m in norow double other; do
