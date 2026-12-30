@@ -2,6 +2,7 @@
 # The root copies test.sh and src-test.sh run the driver from, the lock their root runs take turns on, and the
 # root tree check.sh runs them from (decision: deploy-lib-driver-runs-from-a-fixed-root-copy).
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC2034  # test.sh, which sources this file, reads LIB_DIR
 LIB_DIR="${DEPLOY_LIB_DIR:-${SCRIPT_DIR}}"
 DRIVER_LIBS='summary.sh resolve.sh ledger.sh preflight.sh cleanup.sh'
 DRIVER_LOCK=/srv/deploy-test/es-driver.lock
@@ -83,5 +84,5 @@ as_nobody() { /usr/bin/timeout 60 /usr/bin/setpriv --reuid=65534 --regid=65534 -
 # would land; swap_out <path> puts it back (decision: root-writes-before-the-hand-over).
 swap_in() { as_nobody mv -- "$1" "$1.real" && as_nobody ln -s -- "$2" "$1"; }
 swap_out() { as_nobody rm -- "$1" && as_nobody mv -- "$1.real" "$1"; }
-canary_dir() { mkdir -p -m 755 -- "$1/$(dirname -- "$2")" && printf 'canary\n' >"$1/$2" && chown root:nogroup -- "$1/$2" && chmod 640 -- "$1/$2"; }
+canary_dir() { mkdir -p -- "$1/$(dirname -- "$2")" && chmod 755 -- "$1/$(dirname -- "$2")" && printf 'canary\n' >"$1/$2" && chown root:nogroup -- "$1/$2" && chmod 640 -- "$1/$2"; }
 canary() { find "$1" -printf '%P %u:%g %m\n' | sort; find "$1" -type f -exec cat -- {} +; }

@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-29 sha256:236092cd0c02e86bb3bb6eb8774a4ce05aaf7f297a1090ba4f7ec2c90e244cd0
+# fleet-deploy-lib 2026-12-29 sha256:40c071aa54720af2a4a9b17f812b439806f900de7f7c7716d61b50d6800f7341
 # shellcheck shell=bash
 
 # deploy_cleanup removes the worktrees and the scratch lanes of the one pull request
@@ -161,7 +161,7 @@ cleanup_worktree() {
     local wt=$1 head=$2 rc=0 out real
     cleanup_lanekeep "$wt" || return 0
     [ -n "$head" ] || { cleanup_keep headInMain "$wt (git named no HEAD for it)"; return 0; }
-    deploy_live_git deploy_git_bounded "${GIT-}" merge-base --is-ancestor "$head" origin/main 2>/dev/null || rc=$?
+    deploy_live_git deploy_git_bounded "${GIT-}" merge-base --is-ancestor "$head" refs/remotes/origin/main 2>/dev/null || rc=$?
     [ -z "$DEPLOY_GIT_ERR" ] || { cleanup_keep headInMain "$wt (merge-base: $DEPLOY_GIT_ERR, so head ${head:0:7} is not known to be in origin/main)"; return 0; }
     if [ "$rc" != 0 ]; then
         rc=0
@@ -294,7 +294,7 @@ deploy_cleanup() {
     deploy_git_plain "${ROOT-}/.git" \
         || { say "CLEANUP #${PR-} did not run: $(deploy_git_plain_refusal "${ROOT-}")."; return 0; }
     rc=0
-    deploy_live_git deploy_git_bounded "${GIT-}" merge-base --is-ancestor "${merge_sha:-missing}" origin/main 2>/dev/null || rc=$?
+    deploy_live_git deploy_git_bounded "${GIT-}" merge-base --is-ancestor "${merge_sha:-missing}" refs/remotes/origin/main 2>/dev/null || rc=$?
     [ -z "$DEPLOY_GIT_ERR" ] \
         || { say "CLEANUP #${PR-} worktrees not examined (mergeInMain: merge-base: $DEPLOY_GIT_ERR) scratch not reaped (mergeInMain)"; return 0; }
     [ "$rc" = 0 ] \

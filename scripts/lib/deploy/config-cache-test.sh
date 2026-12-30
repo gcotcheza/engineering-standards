@@ -43,7 +43,7 @@ run() {  # run FUNCTION ARGS…: OUT holds its output and RC= line
 }
 stub() {  # stub COMMAND BODY: a COMMAND that runs BODY, in a root directory of its own under WORK, never in an app tree
     STUB_DIR="${WORK}/stubs/$((nstub += 1))"
-    mkdir -p -m 755 -- "${STUB_DIR}" || exit 1
+    mkdir -p -- "${STUB_DIR}" && /bin/chmod 755 -- "${STUB_DIR}" || exit 1
     printf '#!/bin/bash\n%s\n' "$2" >"${STUB_DIR}/$1"
     /bin/chmod 0755 "${STUB_DIR}/$1"
     EXEC_PATH="${STUB_DIR}:/usr/bin:/bin"
@@ -131,8 +131,8 @@ if root_only_case 'private: a program planted where the stubs once lived never r
     canary_dir "${WORK}/canary-stub" chmod; CANARY_BEFORE="$(canary "${WORK}/canary-stub")"
     # Root's 0700 gate tree is out of nobody's reach, so the fake goes through a root 0755 copy under WORK.
     install -D -m 755 -- "${SCRIPT_DIR}/test-bin/planted/stat" "${WORK}/planted-src/stat" || exit 1
-    as_nobody mkdir -- "${APP}/bin" && as_nobody install -m 755 -- "${WORK}/planted-src/stat" "${APP}/bin/stat" \
-        && as_nobody ln -s -- "${WORK}/canary-stub/chmod" "${APP}/bin/chmod" || fail 'planted: nobody planted its stat and its link'
+    { as_nobody mkdir -- "${APP}/bin" && as_nobody install -m 755 -- "${WORK}/planted-src/stat" "${APP}/bin/stat" \
+        && as_nobody ln -s -- "${WORK}/canary-stub/chmod" "${APP}/bin/chmod"; } || fail 'planted: nobody planted its stat and its link'
     stub chmod 'exec /bin/chmod "$@"'
     run config_cache_private "${APP}"
     contains 'planted: the cache is still made owner-only' "${OUT}" 'RC=0'

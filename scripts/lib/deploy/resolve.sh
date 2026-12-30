@@ -1,4 +1,4 @@
-# fleet-deploy-lib 2026-12-29 sha256:5f5c97eec9a9e1b43836ae4e35ea35a9483da77b3573639b315e521eb5c43d99
+# fleet-deploy-lib 2026-12-29 sha256:f2d10ec463751a307f7d24d277b84ae5abb0f476c19a744b4ccfb4a903fd2819
 # shellcheck shell=bash
 # resolve <PR#> proves gh says MERGED and the merge commit IS origin/main, then sets
 # GATE_SHA: the commit whose tree deploys, and so the commit that must be gated.
@@ -35,7 +35,7 @@ resolve() {
         || refuse "git cannot read PR #$PR's head commit ${HEAD_SHA}: run 'git fetch origin refs/pull/$PR/head', then deploy."
     deploy_live_git deploy_git_or_refuse "$GIT" cat-file -e "${MERGE_SHA}^{commit}" 2>/dev/null \
         || refuse "git cannot read PR #$PR's merge commit ${MERGE_SHA}: run 'git fetch origin ${MERGE_SHA}', then deploy."
-    deploy_live_git deploy_git_or_refuse "$GIT" rev-parse origin/main || :
+    deploy_live_git deploy_git_or_refuse "$GIT" rev-parse refs/remotes/origin/main || :
     tip=$DEPLOY_GIT_OUT
     [ "$tip" = "$MERGE_SHA" ] || refuse "main moved since the merge: re-gate."
     if deploy_live_git deploy_git_or_refuse "$GIT" diff --quiet "$HEAD_SHA" "$MERGE_SHA"; then

@@ -137,7 +137,7 @@ copy_driver /srv/deploy-test/es-driver 700
 # Card 1663: LIB_DIR may be a copy a uid-65534 process edits; a one-byte edit there never reaches what root runs.
 mkdir -m 700 -- "${WORK}/lib-edited" && cp -p -- "${SCRIPT_DIR}"/{summary,resolve,ledger,preflight,cleanup}.sh "${WORK}/lib-edited/" || exit 1
 printf '\n' >>"${WORK}/lib-edited/ledger.sh"
-OUT="$( (LIB_DIR="${WORK}/lib-edited"; copy_driver /srv/deploy-test/es-driver 700; same_as_committed /srv/deploy-test/es-driver
+OUT="$( (LIB_DIR="${WORK}/lib-edited" copy_driver /srv/deploy-test/es-driver 700; LIB_DIR="${WORK}/lib-edited" same_as_committed /srv/deploy-test/es-driver
     cmp -s -- "${SCRIPT_DIR}/ledger.sh" /srv/deploy-test/es-driver/ledger.sh && printf 'THE ROOT COPY IS THE TREE BESIDE test.sh') 2>&1)"
 equals 'an edited lib under test (LIB_DIR) is neither copied to nor compared with the root copy' "$?:${OUT}" '0:THE ROOT COPY IS THE TREE BESIDE test.sh'
 copy_driver /srv/deploy-test/es-driver 700
@@ -361,8 +361,9 @@ equals 'a 39-hex sha is refused' "$?:${OUT}" "1:REFUSED: ${RT_HEAD%?} is not a f
 equals 'and nothing is made for the short one' "$(ls -A -- "${WORK}/rt-short" 2>/dev/null)" ''
 # check.sh's gate_root_tree, read out of check.sh beside this tree, refuses a HEAD that is not the armed commit.
 sed -n '/^gate_root_tree() {$/,/^}$/p' "${SCRIPT_DIR}/../../check.sh" >"${WORK}/gate-root-tree.sh" || exit 1
-OUT="$( (unset GATE_ROOT_TREE REPO_ROOT; GIT=git_at GATE_ARMED_SHA=0000000000000000000000000000000000000000
-    . "${WORK}/gate-root-tree.sh" && gate_root_tree; printf 'RC=%s TREE=%s\n' "$?" "${GATE_ROOT_TREE:-}") 2>&1)"
+OUT="$( (unset GATE_ROOT_TREE REPO_ROOT
+    # shellcheck source=/dev/null  # the function text was cut from check.sh just above, so no file is there to follow
+    . "${WORK}/gate-root-tree.sh" && GIT=git_at GATE_ARMED_SHA=0000000000000000000000000000000000000000 gate_root_tree; printf 'RC=%s TREE=%s\n' "$?" "${GATE_ROOT_TREE:-}") 2>&1)"
 equals 'gate_root_tree refuses a HEAD that is not the armed commit, and makes no tree' "${OUT}" \
     "REFUSED: HEAD is ${RT_HEAD}, not the commit this gate armed on (0000000000000000000000000000000000000000)"$'\nRC=1 TREE='
 
@@ -567,6 +568,16 @@ git_at push -q origin later:main
 git_at checkout -q main
 run_lib 'resolve'
 contains 'a merge behind the tip is refused' "${OUT}" 'REFUSED: main moved since the merge: re-gate.'
+
+# git reads the short name origin/main as this tag before the remote branch (card 1995).
+fixture main-moved-tag-planted
+git_at checkout -q -b later "${MERGE_SHA}"
+git_at commit -q --allow-empty -m later
+git_at push -q origin later:main
+git_at checkout -q main
+git_at tag origin/main "${MERGE_SHA}"
+run_lib 'resolve'
+contains 'a tag named origin/main on the merge is not taken for main' "${OUT}" 'REFUSED: main moved since the merge: re-gate.'
 
 fixture trees-differ trees-differ
 run_lib 'resolve'
@@ -2542,6 +2553,16 @@ git_at worktree add -q "${CASE}/wt-side" side
 gh_json main side
 run_lib "${CLEAN_CALL}"
 contains 'a head on neither main nor a remote branch is kept' "${OUT}" \
+    'worktrees removed 0 kept 1 (headOnRemote)'
+equals 'and it is still on disk' "$(on_disk "${CASE}/wt-side")" 'there'
+
+# The tag is on side, not on the merge, so either merge-base read of the short name changes the summary (card 1995).
+cleanup_fixture cleanup-main-tag-planted
+git_at worktree add -q "${CASE}/wt-side" side
+gh_json main side
+git_at tag origin/main "${SIDE_SHA}"
+run_lib 'REPO=gcotcheza/fixture; set -eo pipefail; GATED=ledger; trap deploy_cleanup EXIT; DEPLOY_SUCCEEDED=1; exit 0'
+contains 'a tag named origin/main on an unmerged head is not taken for main' "${OUT}" \
     'worktrees removed 0 kept 1 (headOnRemote)'
 equals 'and it is still on disk' "$(on_disk "${CASE}/wt-side")" 'there'
 

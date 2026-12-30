@@ -8,7 +8,8 @@ whose config sets `filter.*` or `core.fsmonitor`, whose hooks setting is not the
 `.git/hooks` holds anything but plain `*.sample` files. Other program-running keys (credential, askPass, uploadpack,
 protocol) are not covered. **Apps must wire `deploy_refuse_live_git_config` into their deploy.sh before `resolve`**;
 the lib does not call it itself (decision: live-git-goes-through-one-seam). The test suites set every launcher word
-at top level only.
+at top level only. **Card 1995.** `resolve.sh` and `cleanup.sh` name main as `refs/remotes/origin/main`, so a tag called
+`origin/main` is never read in its place.
 
 ## 2026-12-14 — the deploy lib gives an app's job its opening lines (deploy-lib VERSION 2026-12-14; the standard is unchanged and VERSION is not bumped)
 **Card 1924.** `summary.sh` gains `deploy_job_preamble <root> <clock> <deadline>`: set -e, pipefail, the cd,
