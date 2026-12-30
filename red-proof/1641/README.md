@@ -1,7 +1,7 @@
 # T5 mutants for ES #109 (cards 1641-1643 + 1663)
 
-Saved, never run on devbox16. Each `<name>.patch` is one hunk against the PR head (f54d6f4); `git apply --check`
-passed for all 58 there. pv runs each, as root, from a checkout of this branch:
+Saved, never run on devbox16. Each `<name>.patch` is one hunk against the PR head (30164fc). stub-dir and swap-fails
+were remade there; the others date from f54d6f4. pv runs each, as root, from a checkout of this branch:
 
     bash <this branch>/red-proof/1641/run.sh <fresh clone at the PR head> <name>
 
