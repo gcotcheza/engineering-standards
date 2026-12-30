@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-30 — root's compose reads the words before the subcommand strictly (deploy-lib VERSION 2026-12-30; the standard is unchanged and VERSION is not bumped)
+**Card 2173.** Every `compose.sh run` call reads the words before the subcommand strictly: only `--profile` with one
+plain name or `*`. Any other option word there, with `=` or without, is refused by name, and the subcommand is one
+plain lowercase word. No app's deploy changes. `compose-test.sh` gains the cases and
+`scripts/deploy-lib-compose-mutants.txt` seven mutants. Every header is re-stamped for the new lib VERSION.
+Decision: `compose-words-before-subcommand`.
+**Mutant tables.** Three rows follow their lines to where they are now: `cmc-docker-fails` targets compose.sh's
+main docker call, and `jm-cat-main` and `jm-cat-head` target judge.sh's `judge_mirror_out` reads of main and head.
+**Committed stand-ins.** The compose suites no longer write their docker, git-as, export `deploy.sh` and sudo
+stand-ins while running: they are committed under `scripts/lib/deploy/test-bin/`, started from there (sudo through PATH), with their
+state in the case folder (`FAKE_CASE`). A sudo case's PATH is written out in full. `compose-fixture.sh` stops if a
+stand-in is not executable; `scripts/deploy-lib-compose-fixture-mutants.txt` holds that stop's mutant.
+
 ## 2026-12-14 — the deploy lib gives an app's job its opening lines (deploy-lib VERSION 2026-12-14; the standard is unchanged and VERSION is not bumped)
 **Card 1924.** `summary.sh` gains `deploy_job_preamble <root> <clock> <deadline>`: set -e, pipefail, the cd,
 the TOO LATE freshness line when a deadline is set, `deploy_git_bounded` verbatim and `DEPLOY_GIT_TIMEOUT`.
