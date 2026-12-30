@@ -9,7 +9,7 @@ Decision: `compose-words-before-subcommand`.
 **Mutant tables.** Three rows follow their lines to where they are now: `cmc-docker-fails` targets compose.sh's
 main docker call, and `jm-cat-main` and `jm-cat-head` target judge.sh's `judge_mirror_out` reads of main and head.
 **Committed stand-ins.** The compose suites no longer write their docker, git-as, export `deploy.sh` and sudo
-stand-ins while running: they are committed under `scripts/lib/deploy/test-bin/`, started by literal path, with their
+stand-ins while running: they are committed under `scripts/lib/deploy/test-bin/`, started from there (sudo through PATH), with their
 state in the case folder (`FAKE_CASE`). A sudo case's PATH is written out in full. `compose-fixture.sh` stops if a
 stand-in is not executable; `scripts/deploy-lib-compose-fixture-mutants.txt` holds that stop's mutant.
 
