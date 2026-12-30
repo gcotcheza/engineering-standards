@@ -1,0 +1,13 @@
+diff --git a/scripts/lib/deploy/cleanup.sh b/scripts/lib/deploy/cleanup.sh
+index 46296cf..ffe0b90 100644
+--- a/scripts/lib/deploy/cleanup.sh
++++ b/scripts/lib/deploy/cleanup.sh
+@@ -161,7 +161,7 @@ cleanup_worktree() {
+     local wt=$1 head=$2 rc=0 out real
+     cleanup_lanekeep "$wt" || return 0
+     [ -n "$head" ] || { cleanup_keep headInMain "$wt (git named no HEAD for it)"; return 0; }
+-    deploy_live_git deploy_git_bounded "${GIT-}" merge-base --is-ancestor "$head" refs/remotes/origin/main 2>/dev/null || rc=$?
++    deploy_live_git deploy_git_bounded "${GIT-}" merge-base --is-ancestor "$head" origin/main 2>/dev/null || rc=$?
+     [ -z "$DEPLOY_GIT_ERR" ] || { cleanup_keep headInMain "$wt (merge-base: $DEPLOY_GIT_ERR, so head ${head:0:7} is not known to be in origin/main)"; return 0; }
+     if [ "$rc" != 0 ]; then
+         rc=0

@@ -1,0 +1,13 @@
+diff --git a/scripts/lib/deploy/cleanup.sh b/scripts/lib/deploy/cleanup.sh
+index 46296cf..944a7a8 100644
+--- a/scripts/lib/deploy/cleanup.sh
++++ b/scripts/lib/deploy/cleanup.sh
+@@ -294,7 +294,7 @@ deploy_cleanup() {
+     deploy_git_plain "${ROOT-}/.git" \
+         || { say "CLEANUP #${PR-} did not run: $(deploy_git_plain_refusal "${ROOT-}")."; return 0; }
+     rc=0
+-    deploy_live_git deploy_git_bounded "${GIT-}" merge-base --is-ancestor "${merge_sha:-missing}" refs/remotes/origin/main 2>/dev/null || rc=$?
++    deploy_live_git deploy_git_bounded "${GIT-}" merge-base --is-ancestor "${merge_sha:-missing}" origin/main 2>/dev/null || rc=$?
+     [ -z "$DEPLOY_GIT_ERR" ] \
+         || { say "CLEANUP #${PR-} worktrees not examined (mergeInMain: merge-base: $DEPLOY_GIT_ERR) scratch not reaped (mergeInMain)"; return 0; }
+     [ "$rc" = 0 ] \

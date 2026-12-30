@@ -1,7 +1,7 @@
-# T5 mutants for ES #109 (cards 1641-1643 + 1663)
+# T5 mutants for ES #109 (cards 1641-1643, 1663 + 1995)
 
-Saved, never run on devbox16. Each `<name>.patch` is one hunk against the PR head (30164fc). stub-dir and swap-fails
-were remade there; the others date from f54d6f4. pv runs each, as root, from a checkout of this branch:
+Saved, never run on devbox16. Each `<name>.patch` is one hunk against the PR head (30164fc); git apply --check passed
+for all 61 there. stub-dir and swap-fails were remade there and the three main-ref-* are new; the others date from f54d6f4. pv runs each, as root, from a checkout of this branch:
 
     bash <this branch>/red-proof/1641/run.sh <fresh clone at the PR head> <name>
 
@@ -169,6 +169,16 @@ sudo-fails.sudo   exit 1 deleted.
 filter-system     test-bin/filter-system/git with its --show-scope answer-and-mark line deleted (fakes/filter-system.git).
                   Red: 'and the filter read went through the filter-system git, so the fixture is live'
                   ('a filter named only in the system config does not keep the tree' stays green: real git has no filter).
+
+Card 1995 (main is read by its full ref name, so a planted tag named origin/main is not taken for it). Each patch
+turns one refs/remotes/origin/main back into the short origin/main. The body changes, so '<file>.sh header' goes
+red too: the row that proves the guard is the case row named here, not the header row.
+main-ref-resolve        resolve.sh: the rev-parse of main. Red: 'a tag named origin/main on the merge is not taken
+                        for main' (case main-moved-tag-planted).
+main-ref-cleanup-head   cleanup.sh: the merge-base of a worktree head. Red: 'a tag named origin/main on an unmerged
+                        head is not taken for main' (case cleanup-main-tag-planted; it prints removed 1).
+main-ref-cleanup-merge  cleanup.sh: the merge-base of the merge commit. Red: the same row (it prints not examined,
+                        mergeInMain).
 
 No mutant, and why:
 chown-never/chown  a must-never-run fake: deleting its lines cannot turn a row red. exec-path above is its proof.
